@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 public class EnemyHealth : MonoBehaviour
 {
@@ -48,16 +48,18 @@ public class EnemyHealth : MonoBehaviour
             return;
 
         //play audio
-        enemyAudio.Play();
+        if (enemyAudio != null) enemyAudio.Play();
 
         //kurangi health
         currentHealth -= amount;
 
         //Ganti posisi particle
-        hitParticles.transform.position = hitPoint;
-
-        //Play particle system
-        hitParticles.Play();
+        if (hitParticles != null)
+        {
+            hitParticles.transform.position = hitPoint;
+            //Play particle system
+            hitParticles.Play();
+        }
 
         //Dead jika health <= 0
         if (currentHealth <= 0)
@@ -73,14 +75,17 @@ public class EnemyHealth : MonoBehaviour
         isDead = true;
 
         //SetCapcollider ke trigger
-        capsuleCollider.isTrigger = true;
+        if (capsuleCollider != null) capsuleCollider.isTrigger = true;
 
         //trigger play animation Dead
-        anim.SetTrigger("Dead");
+        if (anim != null) anim.SetTrigger("Dead");
 
         //Play Sound Dead
-        enemyAudio.clip = deathClip;
-        enemyAudio.Play();
+        if (enemyAudio != null)
+        {
+            enemyAudio.clip = deathClip;
+            enemyAudio.Play();
+        }
     }
 
     public void StartSinking()

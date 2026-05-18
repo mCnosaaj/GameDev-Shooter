@@ -5,10 +5,13 @@ EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Scenes:
-  - enabled: 0
-    path: 
-    guid: 00000000000000000000000000000000
+  - enabled: 1
+    path: Assets/Scenes/MainMenu.unity
+    guid: 8c0ce9515be37ee40843101a06728f09
   - enabled: 1
     path: Assets/Scenes/Level_01.unity
     guid: 35c41bbb57e315c408bfec19d17264df
-  m_configObjects: {}
+  m_configObjects:
+    com.unity.adaptiveperformance.simulator.provider_settings: {fileID: 11400000,
+      guid: 84c74174fe3326f48814d2672f2746ce, type: 2}
+  m_UseUCBPForAssetBundles: 0

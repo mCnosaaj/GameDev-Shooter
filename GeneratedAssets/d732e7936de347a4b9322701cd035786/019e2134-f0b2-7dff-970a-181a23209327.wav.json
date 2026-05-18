@@ -1,0 +1,15 @@
+{
+    "asset": "d732e7936de347a4b9322701cd035786",
+    "fileName": "019e2134-f0b2-7dff-970a-181a23209327.wav",
+    "prompt": "Futuristic laser charging and firing sound.",
+    "negativePrompt": "",
+    "model": "elevenlabs-sound-effects-v2",
+    "modelName": "ElevenLabs Sound Effects V2",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "duration": 10.0,
+    "autoTrim": false,
+    "hasReference": false,
+    "voice": ""
+}

@@ -1,0 +1,23 @@
+{
+    "asset": "9985248da094ad44a9b3d99951d84b9e",
+    "fileName": "019e2105-b35b-7664-bb4d-a9915a0d485c.glb",
+    "prompt": "3D model of this sci-fi grenade.",
+    "negativePrompt": "",
+    "model": "model3d-tripo-p1",
+    "modelName": "Tripo P1",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "refinementMode": "Generation",
+    "promptImageReferenceGuid": "a9ecadb55d08fd34eaf39620633e6107",
+    "modelReferenceGuid": "",
+    "multiviewFrontGuid": "",
+    "multiviewBackGuid": "",
+    "multiviewLeftGuid": "",
+    "multiviewRightGuid": "",
+    "multiviewTopGuid": "",
+    "multiviewBottomGuid": "",
+    "multiviewLeftFrontGuid": "",
+    "multiviewRightFrontGuid": "",
+    "faceLimit": -1
+}

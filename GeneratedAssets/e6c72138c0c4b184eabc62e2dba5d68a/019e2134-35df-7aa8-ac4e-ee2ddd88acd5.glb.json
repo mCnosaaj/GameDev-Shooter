@@ -1,0 +1,23 @@
+{
+    "asset": "e6c72138c0c4b184eabc62e2dba5d68a",
+    "fileName": "019e2134-35df-7aa8-ac4e-ee2ddd88acd5.glb",
+    "prompt": "3D model of these robotic hands.",
+    "negativePrompt": "",
+    "model": "model3d-tripo-p1",
+    "modelName": "Tripo P1",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "refinementMode": "Generation",
+    "promptImageReferenceGuid": "727498f51b7788c44a7bca8adb5db38e",
+    "modelReferenceGuid": "",
+    "multiviewFrontGuid": "",
+    "multiviewBackGuid": "",
+    "multiviewLeftGuid": "",
+    "multiviewRightGuid": "",
+    "multiviewTopGuid": "",
+    "multiviewBottomGuid": "",
+    "multiviewLeftFrontGuid": "",
+    "multiviewRightFrontGuid": "",
+    "faceLimit": -1
+}

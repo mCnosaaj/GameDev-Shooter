@@ -1,0 +1,23 @@
+{
+    "asset": "763a35f81bccb9c419f5c72e48fc07e8",
+    "fileName": "019e210c-47d1-7dd1-9326-172b1676aebe.glb",
+    "prompt": "3D model of first person hands.",
+    "negativePrompt": "",
+    "model": "model3d-tripo-p1",
+    "modelName": "Tripo P1",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "refinementMode": "Generation",
+    "promptImageReferenceGuid": "1bb57473bb4101b409d23c5e8a8f8b4e",
+    "modelReferenceGuid": "",
+    "multiviewFrontGuid": "",
+    "multiviewBackGuid": "",
+    "multiviewLeftGuid": "",
+    "multiviewRightGuid": "",
+    "multiviewTopGuid": "",
+    "multiviewBottomGuid": "",
+    "multiviewLeftFrontGuid": "",
+    "multiviewRightFrontGuid": "",
+    "faceLimit": -1
+}

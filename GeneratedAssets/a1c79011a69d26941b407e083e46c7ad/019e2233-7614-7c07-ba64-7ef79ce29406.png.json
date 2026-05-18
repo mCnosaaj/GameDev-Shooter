@@ -1,0 +1,28 @@
+{
+    "asset": "a1c79011a69d26941b407e083e46c7ad",
+    "fileName": "019e2233-7614-7c07-ba64-7ef79ce29406.png",
+    "prompt": "A tactical combat knife, realistic military style, matching the aesthetic of a modern shooter game. Carbon steel blade with a serrated edge and a black rubberized grip. White background.",
+    "negativePrompt": "",
+    "model": "gemini-3.1-flash",
+    "modelName": "Gemini 3.1 Nano Banana 2",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "refinementMode": "Generation",
+    "pixelateTargetSize": 0,
+    "pixelateKeepImageSize": false,
+    "pixelatePixelBlockSize": 0,
+    "pixelatePixelGridSize": 0,
+    "pixelateMode": 0,
+    "pixelateOutlineThickness": 0,
+    "doodles": {
+        "m_Items": []
+    },
+    "upscaleFactor": 0,
+    "dimensions": {
+        "width": 1024,
+        "height": 1024
+    },
+    "spriteSheet": false,
+    "duration": 0.0
+}

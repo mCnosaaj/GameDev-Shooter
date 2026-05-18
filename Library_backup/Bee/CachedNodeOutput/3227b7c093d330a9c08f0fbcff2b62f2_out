@@ -1,0 +1,2 @@
+Packages\com.unity.ai.assistant\Editor\InternalBridge\ConsoleUtils.cs(18,47): warning CS0067: The event 'ConsoleUtils.s_EntryContextClickedEvent' is never used
+Packages\com.unity.ai.assistant\Editor\InternalBridge\ConsoleUtils.cs(19,38): warning CS0067: The event 'ConsoleUtils.s_DrawCustomToolbarGuiEvent' is never used

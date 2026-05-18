@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using System.Collections;
 
 public class EnemyAttack : MonoBehaviour
@@ -51,18 +51,20 @@ public class EnemyAttack : MonoBehaviour
     }
 
 
+    bool playerDeadTriggered = false;
+
     void Update()
     {
         timer += Time.deltaTime;
 
-        if (timer >= timeBetweenAttacks && playerInRange && enemyHealth.currentHealth > 0)
+        if (timer >= timeBetweenAttacks && playerInRange && enemyHealth.currentHealth > 0 && playerHealth.currentHealth > 0)
         {
             Attack();
         }
 
-        //mentrigger animasi PlayerDead jika darah player kurang dari sama dengan 0
-        if (playerHealth.currentHealth <= 0)
+        if (playerHealth.currentHealth <= 0 && !playerDeadTriggered)
         {
+            playerDeadTriggered = true;
             anim.SetTrigger("PlayerDead");
         }
     }

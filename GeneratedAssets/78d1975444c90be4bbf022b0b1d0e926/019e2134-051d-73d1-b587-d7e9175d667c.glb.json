@@ -1,0 +1,23 @@
+{
+    "asset": "78d1975444c90be4bbf022b0b1d0e926",
+    "fileName": "019e2134-051d-73d1-b587-d7e9175d667c.glb",
+    "prompt": "3D model of this sci-fi rifle.",
+    "negativePrompt": "",
+    "model": "model3d-tripo-p1",
+    "modelName": "Tripo P1",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "refinementMode": "Generation",
+    "promptImageReferenceGuid": "b9d442bdac4fdd740b87f9dc9752bbe4",
+    "modelReferenceGuid": "",
+    "multiviewFrontGuid": "",
+    "multiviewBackGuid": "",
+    "multiviewLeftGuid": "",
+    "multiviewRightGuid": "",
+    "multiviewTopGuid": "",
+    "multiviewBottomGuid": "",
+    "multiviewLeftFrontGuid": "",
+    "multiviewRightFrontGuid": "",
+    "faceLimit": -1
+}

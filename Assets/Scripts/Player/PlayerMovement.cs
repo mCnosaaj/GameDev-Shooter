@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 public class PlayerMovement : MonoBehaviour
 {
     public float speed = 6f;
@@ -7,6 +7,10 @@ public class PlayerMovement : MonoBehaviour
     Rigidbody playerRigidbody;
     int floorMask;
     float camRayLength = 100f;
+
+    private FirstPersonController fpController;
+
+    private Camera mainCam;
 
     private void Awake()
     {
@@ -18,19 +22,19 @@ public class PlayerMovement : MonoBehaviour
 
         //Mendapatkan komponen Rigidbody
         playerRigidbody = GetComponent<Rigidbody>();
+
+        fpController = GetComponent<FirstPersonController>();
+        mainCam = Camera.main;
     }
 
     private void FixedUpdate()
     {
-        //Mendapatkan nilai input horizontal (-1,0,1)
-        float h = Input.GetAxisRaw("Horizontal");
-
-        //Mendapatkan nilai input vertical (-1,0,1)
-        float v = Input.GetAxisRaw("Vertical");
-
-        Move(h, v);
-        Turning();
-        Animating(h, v);
+        // Input is now handled by InputHandler/MoveCommand
+        
+        if (fpController == null || !fpController.IsFirstPerson())
+        {
+            Turning();
+        }
     }
 
     public void Animating(float h, float v)
@@ -41,8 +45,11 @@ public class PlayerMovement : MonoBehaviour
 
     void Turning()
     {
+        if (mainCam == null) mainCam = Camera.main;
+        if (mainCam == null || !mainCam.enabled) return;
+
         //Buat Ray dari posisi mouse di layar
-        Ray camRay = Camera.main.ScreenPointToRay(Input.mousePosition);
+        Ray camRay = mainCam.ScreenPointToRay(Input.mousePosition);
 
         //Buat raycast untuk floorHit
         RaycastHit floorHit;
@@ -54,25 +61,52 @@ public class PlayerMovement : MonoBehaviour
             Vector3 playerToMouse = floorHit.point - transform.position;
             playerToMouse.y = 0f;
 
-            //Mendapatkan look rotation baru ke hit position
-            Quaternion newRotation = Quaternion.LookRotation(playerToMouse);
+            // Only rotate if the distance is significant to avoid jittering when mouse is over player
+            if (playerToMouse.sqrMagnitude > 0.1f)
+            {
+                //Mendapatkan look rotation baru ke hit position
+                Quaternion newRotation = Quaternion.LookRotation(playerToMouse);
 
-            //Rotasi player
-            playerRigidbody.MoveRotation(newRotation);
+                //Rotasi player
+                playerRigidbody.MoveRotation(newRotation);
+            }
         }
     }
 
     //Method player dapat berjalan
     public void Move(float h, float v)
     {
-        //Set nilai x dan y
-        movement.Set(h, 0f, v);
+        if (fpController != null && fpController.IsFirstPerson())
+        {
+            // First Person movement is relative to player orientation
+            movement = transform.forward * v + transform.right * h;
+        }
+        else
+        {
+            // Top-down movement is global
+            movement.Set(h, 0f, v);
+        }
 
-        //Menormalisasi nilai vector agar total panjang dari vector adalah 1
-        movement = movement.normalized * speed * Time.deltaTime;
+        // Check if there is actual input
+        if (Mathf.Abs(h) > 0.01f || Mathf.Abs(v) > 0.01f)
+        {
+            //Menormalisasi nilai vector agar total panjang dari vector adalah 1
+            movement = movement.normalized * speed * Time.deltaTime;
 
-        //Move to position
-        playerRigidbody.MovePosition(transform.position + movement);
+            //Move to position
+            playerRigidbody.MovePosition(transform.position + movement);
+        }
+        else
+        {
+            // When no input, zero out the horizontal velocity to prevent drifting
+            // but preserve vertical velocity for gravity.
+            if (playerRigidbody != null)
+            {
+                Vector3 currentVelocity = playerRigidbody.linearVelocity;
+                playerRigidbody.linearVelocity = new Vector3(0, currentVelocity.y, 0);
+                playerRigidbody.angularVelocity = Vector3.zero;
+            }
+        }
     }
 
     // Method player berjalan lebih cepat

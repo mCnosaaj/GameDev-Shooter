@@ -1,0 +1,15 @@
+{
+    "asset": "36a00b075ad56d34a85c79e6ade4b2f4",
+    "fileName": "019e2134-f07d-7200-a093-bee574f04f96.wav",
+    "prompt": "High pitched terrifying screech for a monster repellent pulse.",
+    "negativePrompt": "",
+    "model": "elevenlabs-sound-effects-v2",
+    "modelName": "ElevenLabs Sound Effects V2",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "duration": 10.0,
+    "autoTrim": false,
+    "hasReference": false,
+    "voice": ""
+}

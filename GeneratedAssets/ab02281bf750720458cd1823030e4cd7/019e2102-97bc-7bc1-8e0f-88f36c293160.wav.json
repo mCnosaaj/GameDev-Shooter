@@ -1,0 +1,15 @@
+{
+    "asset": "ab02281bf750720458cd1823030e4cd7",
+    "fileName": "019e2102-97bc-7bc1-8e0f-88f36c293160.wav",
+    "prompt": "Futuristic continuous laser beam energy hum.",
+    "negativePrompt": "",
+    "model": "elevenlabs-sound-effects-v2",
+    "modelName": "ElevenLabs Sound Effects V2",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "duration": 10.0,
+    "autoTrim": false,
+    "hasReference": false,
+    "voice": ""
+}

@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 
 public class EnemyManager : MonoBehaviour
 {
@@ -25,15 +25,17 @@ public class EnemyManager : MonoBehaviour
     void Spawn()
     {
         //Jika player telah mati maka tidak membuat enemy baru
-        if (playerHealth.currentHealth <= 0f)
+        if (playerHealth == null || playerHealth.currentHealth <= 0f)
         {
             return;
         }
 
-        //Mendapatkan nilai random
-        int spawnEnemy = Random.Range(0, 3);
+        if (factory == null) return;
+
+        //Mendapatkan nilai random berdasarkan jumlah prefab yang tersedia
+        int spawnEnemy = Random.Range(0, factory.enemyPrefab.Length);
 
         //Memduplikasi enemy
-        Factory.FactoryMethod(spawnEnemy);
+        factory.FactoryMethod(spawnEnemy);
     }
 }

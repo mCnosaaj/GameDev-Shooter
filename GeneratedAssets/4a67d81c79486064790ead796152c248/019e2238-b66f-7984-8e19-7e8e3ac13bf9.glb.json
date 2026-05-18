@@ -1,0 +1,23 @@
+{
+    "asset": "4a67d81c79486064790ead796152c248",
+    "fileName": "019e2238-b66f-7984-8e19-7e8e3ac13bf9.glb",
+    "prompt": "Tactical combat knife, realistic military style, matching the reference image. High quality PBR materials.",
+    "negativePrompt": "",
+    "model": "model3d-tripo-p1",
+    "modelName": "Tripo P1",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "refinementMode": "Generation",
+    "promptImageReferenceGuid": "6aa50253b6bd2ff469ae8bd3ac4356f5",
+    "modelReferenceGuid": "",
+    "multiviewFrontGuid": "",
+    "multiviewBackGuid": "",
+    "multiviewLeftGuid": "",
+    "multiviewRightGuid": "",
+    "multiviewTopGuid": "",
+    "multiviewBottomGuid": "",
+    "multiviewLeftFrontGuid": "",
+    "multiviewRightFrontGuid": "",
+    "faceLimit": -1
+}

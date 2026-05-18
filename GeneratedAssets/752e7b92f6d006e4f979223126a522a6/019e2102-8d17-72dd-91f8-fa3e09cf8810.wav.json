@@ -1,0 +1,15 @@
+{
+    "asset": "752e7b92f6d006e4f979223126a522a6",
+    "fileName": "019e2102-8d17-72dd-91f8-fa3e09cf8810.wav",
+    "prompt": "Loud sci-fi explosion, boom with a metallic echo.",
+    "negativePrompt": "",
+    "model": "elevenlabs-sound-effects-v2",
+    "modelName": "ElevenLabs Sound Effects V2",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "duration": 10.0,
+    "autoTrim": false,
+    "hasReference": false,
+    "voice": ""
+}

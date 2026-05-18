@@ -1,44 +1,81 @@
-﻿using UnityEngine;
+using UnityEngine;
+using System.Collections;
 
 public class PlayerShooting : MonoBehaviour
 {
     public int damagePerShot = 20;
     public float timeBetweenBullets = 0.15f;
     public float range = 100f;
+    public int magazineSize = 30;
+    public UnityEngine.UI.Text ammoText;
+    public UnityEngine.UI.Image crosshair;
+    public Transform muzzlePoint;
+    public Transform fpMuzzlePoint;
 
+    private Vector3 originalCrosshairScale;
+    private int currentAmmo;
+    private bool isReloading;
+    private float timer;
+    private Ray shootRay = new Ray();
+    private RaycastHit shootHit;
+    private int shootableMask;
+    private ParticleSystem gunParticles;
+    private LineRenderer gunLine;
+    private AudioSource gunAudio;
+    private Light gunLight;
+    private float effectsDisplayTime = 0.2f;
 
-    float timer;
-    Ray shootRay = new Ray();
-    RaycastHit shootHit;
-    int shootableMask;
-    ParticleSystem gunParticles;
-    LineRenderer gunLine;
-    AudioSource gunAudio;
-    Light gunLight;
-    float effectsDisplayTime = 0.2f;
-
+    public Animator fpWeaponAnimator;
+    private FirstPersonController fpController;
 
     void Awake()
     {
-        //GetMask
         shootableMask = LayerMask.GetMask("Shootable");
-
-        //Mendapatkan Reference component
         gunParticles = GetComponent<ParticleSystem>();
         gunLine = GetComponent<LineRenderer>();
         gunAudio = GetComponent<AudioSource>();
         gunLight = GetComponent<Light>();
+        fpController = GetComponentInParent<FirstPersonController>();
+        currentAmmo = magazineSize;
+        if (crosshair != null) originalCrosshairScale = crosshair.rectTransform.localScale;
+        
+        if (muzzlePoint == null)
+        {
+            Transform found = transform.Find("GunBarrelEnd");
+            if (found == null) found = transform;
+            muzzlePoint = found;
+        }
+
+        if (fpMuzzlePoint == null)
+        {
+            GameObject fpm = GameObject.Find("FPMuzzlePoint");
+            if (fpm != null) fpMuzzlePoint = fpm.transform;
+        }
+        
+        UpdateAmmoUI();
     }
 
+    void UpdateAmmoUI()
+    {
+        if (ammoText != null)
+        {
+            ammoText.text = isReloading ? "Reloading..." : currentAmmo + " / " + magazineSize;
+        }
+    }
 
     void Update()
     {
-
         timer += Time.deltaTime;
 
-        if (Input.GetButton("Fire1") && timer >= timeBetweenBullets && Time.timeScale != 0)
+        if (Input.GetButton("Fire1") && timer >= timeBetweenBullets && Time.timeScale != 0 && !isReloading)
         {
-            Shoot();
+            if (currentAmmo > 0)
+                Shoot();
+        }
+
+        if (currentAmmo <= 0 && !isReloading && Time.timeScale != 0)
+        {
+            StartCoroutine(Reload());
         }
 
         if (timer >= timeBetweenBullets * effectsDisplayTime)
@@ -47,58 +84,87 @@ public class PlayerShooting : MonoBehaviour
         }
     }
 
-
     public void DisableEffects()
     {
-        //disable line renderer
-        gunLine.enabled = false;
-
-        //disable light
-        gunLight.enabled = false;
+        if (gunLine != null) gunLine.enabled = false;
+        if (gunLight != null) gunLight.enabled = false;
     }
 
+    IEnumerator Reload()
+    {
+        isReloading = true;
+        UpdateAmmoUI();
+        yield return new WaitForSeconds(1.5f);
+        currentAmmo = magazineSize;
+        if (crosshair != null) originalCrosshairScale = crosshair.rectTransform.localScale;
+        isReloading = false;
+        UpdateAmmoUI();
+    }
 
     public void Shoot()
     {
         timer = 0f;
+        currentAmmo--;
+        UpdateAmmoUI();
 
-        //Play audio
-        gunAudio.Play();
+        bool isFP = fpController != null && fpController.IsFirstPerson();
+        Transform currentMuzzle = (isFP && fpMuzzlePoint != null) ? fpMuzzlePoint : muzzlePoint;
 
-        //enable Light
-        gunLight.enabled = true;
-
-        //Play gun particle
-        gunParticles.Stop();
-        gunParticles.Play();
-
-        //enable Line renderer dan set first position
-        gunLine.enabled = true;
-        gunLine.SetPosition(0, transform.position);
-
-        //Set posisi ray shoot dan direction
-        shootRay.origin = transform.position;
-        shootRay.direction = transform.forward;
-
-        //Lakukan raycast jika mendeteksi id nemy hit apapun
-        if (Physics.Raycast(shootRay, out shootHit, range, shootableMask))
+        if (gunAudio != null) gunAudio.Play();
+        if (gunLight != null) gunLight.enabled = true;
+        
+        if (gunParticles != null)
         {
-            //Lakukan raycast hit hace component Enemyhealth
-            EnemyHealth enemyHealth = shootHit.collider.GetComponent<EnemyHealth>();
+            gunParticles.transform.position = currentMuzzle.position;
+            gunParticles.transform.rotation = currentMuzzle.rotation;
+            gunParticles.Stop();
+            gunParticles.Play();
+        }
 
-            if (enemyHealth != null)
-            {
-                //Lakukan Take Damage
-                enemyHealth.TakeDamage(damagePerShot, shootHit.point);
-            }
+        if (isFP && fpWeaponAnimator != null)
+        {
+            fpWeaponAnimator.SetTrigger("Fire");
+        }
 
-            //Set line end position ke hit position
-            gunLine.SetPosition(1, shootHit.point);
+        if (gunLine != null)
+        {
+            gunLine.enabled = true;
+            gunLine.SetPosition(0, currentMuzzle.position);
+        }
+
+        if (isFP && fpController.fpCamera != null)
+        {
+            shootRay.origin = fpController.fpCamera.transform.position;
+            shootRay.direction = fpController.fpCamera.transform.forward;
         }
         else
         {
-            //set line end position ke range freom barrel
-            gunLine.SetPosition(1, shootRay.origin + shootRay.direction * range);
+            shootRay.origin = currentMuzzle.position;
+            shootRay.direction = currentMuzzle.forward;
+        }
+
+        if (Physics.Raycast(shootRay, out shootHit, range, shootableMask))
+        {
+            EnemyHealth enemyHealth = shootHit.collider.GetComponent<EnemyHealth>();
+            if (enemyHealth != null)
+            {
+                enemyHealth.TakeDamage(damagePerShot, shootHit.point);
+                if (crosshair != null) StartCoroutine(HitFeedback());
+            }
+            if (gunLine != null) gunLine.SetPosition(1, shootHit.point);
+        }
+        else
+        {
+            if (gunLine != null) gunLine.SetPosition(1, shootRay.origin + shootRay.direction * range);
         }
     }
-}
+
+    IEnumerator HitFeedback()
+    {
+        crosshair.color = Color.red;
+        crosshair.rectTransform.localScale = originalCrosshairScale * 1.5f;
+        yield return new WaitForSeconds(0.1f);
+        crosshair.color = Color.white;
+        crosshair.rectTransform.localScale = originalCrosshairScale;
+    }
+    }

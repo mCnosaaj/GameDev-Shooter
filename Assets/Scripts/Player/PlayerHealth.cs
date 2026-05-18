@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.UI;
 using System.Collections;
 using UnityEngine.SceneManagement;
@@ -34,13 +34,32 @@ public class PlayerHealth : MonoBehaviour
     }
 
 
+    [Header("Low Health Effects")]
+    public float lowHealthThreshold = 25f;
+    public Color lowHealthColor = new Color(1f, 0f, 0f, 0.2f);
+    public AudioClip heartbeatClip;
+    private float pulseTimer;
+
     void Update()
     {
+        float healthPercent = (float)currentHealth / startingHealth * 100f;
+
         //Jika terkena damaage
         if (damaged)
         {
             //Merubah warna gambar menjadi value dari flashColour
             damageImage.color = flashColour;
+            // Shake the health slider
+            if (healthSlider != null) StartCoroutine(ShakeUI(healthSlider.GetComponent<RectTransform>()));
+        }
+        else if (healthPercent <= lowHealthThreshold && currentHealth > 0)
+        {
+            // Pulse red tint when health is low
+            pulseTimer += Time.deltaTime * 2f;
+            float alpha = (Mathf.Sin(pulseTimer * 5f) + 1f) / 2f * 0.15f;
+            damageImage.color = new Color(lowHealthColor.r, lowHealthColor.g, lowHealthColor.b, 0.05f + alpha);
+            
+            // Trigger heartbeat sound logic here if needed
         }
         else
         {
@@ -50,6 +69,24 @@ public class PlayerHealth : MonoBehaviour
 
         //Set damage to false
         damaged = false;
+    }
+
+    IEnumerator ShakeUI(RectTransform rt)
+    {
+        Vector3 originalPos = rt.anchoredPosition;
+        float elapsed = 0f;
+        float duration = 0.2f;
+        float magnitude = 5f;
+
+        while (elapsed < duration)
+        {
+            float x = Random.Range(-1f, 1f) * magnitude;
+            float y = Random.Range(-1f, 1f) * magnitude;
+            rt.anchoredPosition = originalPos + new Vector3(x, y, 0);
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
+        rt.anchoredPosition = originalPos;
     }
 
 
@@ -114,7 +151,8 @@ public class PlayerHealth : MonoBehaviour
 
     public void RestartLevel()
     {
-        //meload ulang scene dengan index 0 pada build setting
-        SceneManager.LoadScene(0);
+        Time.timeScale = 1f;
+        MainMenuController.SkipNextGameplayMenu();
+        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
     }
 }
