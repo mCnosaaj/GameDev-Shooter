@@ -27,9 +27,9 @@ MonoBehaviour:
   hitMarkerScale: 1.5
   fpsModelPrefab: {fileID: 0}
   overrideFpsPose: 1
-  fpsLocalPosition: {x: 0.38, y: -0.3, z: 0.78}
-  fpsLocalEulerAngles: {x: 76, y: -82, z: -6}
-  fpsLocalScale: {x: 2.2, y: 2.2, z: 2.2}
+  fpsLocalPosition: {x: 0.36, y: -0.27, z: 0.78}
+  fpsLocalEulerAngles: {x: 3, y: -90, z: 0}
+  fpsLocalScale: {x: 2.05, y: 2.05, z: 2.05}
   equipClip: {fileID: 0}
   fireClip: {fileID: 8300000, guid: fa7f046ce321d4021b5e753bf1152916, type: 3}
   reloadClip: {fileID: 0}

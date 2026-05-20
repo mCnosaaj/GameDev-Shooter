@@ -32,6 +32,8 @@ public class PlayerShooting : MonoBehaviour
     public Color lowAmmoColor = new Color(1f, 0.5f, 0.15f);
     public float lowAmmoPercent = 0.25f;
     public float hitMarkerScale = 1.5f;
+    [HideInInspector] public int activeWeaponSlotForDebug = 1;
+    [HideInInspector] public WeaponType activeWeaponTypeForDebug = WeaponType.Gun;
 
     [Header("Audio Mix")]
     [Range(0f, 1f)] public float fireVolume = 0.95f;
@@ -49,10 +51,12 @@ public class PlayerShooting : MonoBehaviour
     private RaycastHit shootHit;
     private int shootableMask;
     private ParticleSystem gunParticles;
+    private ParticleSystem muzzleSmokeParticles;
     private LineRenderer gunLine;
     private AudioSource gunAudio;
     private Light gunLight;
-    private float effectsDisplayTime = 0.2f;
+    private float tracerVisibleTime = 0.08f;
+    private const float FirstPersonTracerStartOffset = 0.45f;
     private AudioClip generatedFireClip;
     private AudioClip generatedReloadClip;
     private AudioClip generatedEmptyClip;
@@ -75,6 +79,13 @@ public class PlayerShooting : MonoBehaviour
         originalAudioSourceFireClip = GetAudioSourceClip(gunAudio);
         gunLight = GetComponent<Light>();
         fpController = GetComponentInParent<FirstPersonController>();
+
+        if (muzzlePoint == null)
+            muzzlePoint = FindMuzzlePoint();
+
+        if (fpMuzzlePoint == null)
+            fpMuzzlePoint = FindFPMuzzlePoint();
+
         ApplyWeaponDefinition(weaponDefinition, false);
         EnsureFeedbackComponents();
         EnsureGeneratedAudioClips();
@@ -89,20 +100,7 @@ public class PlayerShooting : MonoBehaviour
         {
             originalAmmoColor = ammoText.color;
         }
-        
-        if (muzzlePoint == null)
-        {
-            Transform found = transform.Find("GunBarrelEnd");
-            if (found == null) found = transform;
-            muzzlePoint = found;
-        }
 
-        if (fpMuzzlePoint == null)
-        {
-            GameObject fpm = GameObject.Find("FPMuzzlePoint");
-            if (fpm != null) fpMuzzlePoint = fpm.transform;
-        }
-        
         UpdateAmmoUI();
     }
 
@@ -130,7 +128,7 @@ public class PlayerShooting : MonoBehaviour
             StartCoroutine(Reload());
         }
 
-        if (timer >= timeBetweenBullets * effectsDisplayTime)
+        if (timer >= tracerVisibleTime)
         {
             DisableEffects();
         }
@@ -174,19 +172,9 @@ public class PlayerShooting : MonoBehaviour
         UpdateAmmoUI();
 
         bool isFP = fpController != null && fpController.IsFirstPerson();
-        Transform currentMuzzle = (isFP && fpMuzzlePoint != null) ? fpMuzzlePoint : muzzlePoint;
+        Transform currentMuzzle = ResolveCurrentMuzzle(isFP);
 
         PlayGunshotFeedback();
-
-        if (gunLight != null) gunLight.enabled = true;
-        
-        if (gunParticles != null)
-        {
-            gunParticles.transform.position = currentMuzzle.position;
-            gunParticles.transform.rotation = currentMuzzle.rotation;
-            gunParticles.Stop();
-            gunParticles.Play();
-        }
 
         if (isFP && fpWeaponAnimator != null)
         {
@@ -201,21 +189,32 @@ public class PlayerShooting : MonoBehaviour
         if (gunLine != null)
         {
             gunLine.enabled = true;
-            gunLine.SetPosition(0, currentMuzzle.position);
         }
 
-        if (isFP && fpController.fpCamera != null)
+        BuildFiringRay(isFP, currentMuzzle);
+
+        Vector3 tracerStart = GetStableTracerStart(isFP, currentMuzzle);
+        Vector3 tracerEnd = shootRay.origin + shootRay.direction * range;
+        bool didHit = Physics.Raycast(shootRay, out shootHit, range, shootableMask);
+        if (didHit)
         {
-            shootRay.origin = fpController.fpCamera.transform.position;
-            shootRay.direction = ApplySpread(fpController.fpCamera.transform.forward);
-        }
-        else
-        {
-            shootRay.origin = currentMuzzle.position;
-            shootRay.direction = ApplySpread(currentMuzzle.forward);
+            tracerEnd = shootHit.point;
         }
 
-        if (Physics.Raycast(shootRay, out shootHit, range, shootableMask))
+        Vector3 muzzleVisualStart = currentMuzzle != null ? currentMuzzle.position : tracerStart;
+        Vector3 visualFireDirection = (tracerEnd - muzzleVisualStart).sqrMagnitude > 0.0001f
+            ? (tracerEnd - muzzleVisualStart).normalized
+            : shootRay.direction;
+        PlayMuzzleEffects(currentMuzzle, visualFireDirection);
+        LogShootDebug(currentMuzzle, didHit, tracerStart, tracerEnd);
+
+        if (gunLine != null)
+        {
+            gunLine.SetPosition(0, tracerStart);
+            gunLine.SetPosition(1, tracerEnd);
+        }
+
+        if (didHit)
         {
             EnemyHealth enemyHealth = shootHit.collider.GetComponentInParent<EnemyHealth>();
             if (enemyHealth != null)
@@ -229,11 +228,103 @@ public class PlayerShooting : MonoBehaviour
                 PlayWeaponSound(hitClip, hitVolume);
             }
             SpawnImpactFeedback(shootHit);
-            if (gunLine != null) gunLine.SetPosition(1, shootHit.point);
         }
-        else
+    }
+
+    private Transform ResolveCurrentMuzzle(bool isFirstPerson)
+    {
+        Transform currentMuzzle = isFirstPerson && fpMuzzlePoint != null ? fpMuzzlePoint : muzzlePoint;
+        if (currentMuzzle != null)
         {
-            if (gunLine != null) gunLine.SetPosition(1, shootRay.origin + shootRay.direction * range);
+            return currentMuzzle;
+        }
+
+        if (muzzlePoint == null)
+        {
+            GameObject runtimeMuzzle = new GameObject("RuntimeFallbackMuzzlePoint");
+            runtimeMuzzle.transform.SetParent(transform, false);
+            runtimeMuzzle.transform.localPosition = Vector3.forward * 0.55f;
+            runtimeMuzzle.transform.localRotation = Quaternion.identity;
+            muzzlePoint = runtimeMuzzle.transform;
+        }
+
+        return muzzlePoint;
+    }
+
+    private void BuildFiringRay(bool isFirstPerson, Transform currentMuzzle)
+    {
+        // Stable FPS hit detection: the bullet ray uses the camera center, while
+        // muzzle flash/tracer visuals use the weapon muzzle.
+        if (isFirstPerson && fpController != null && fpController.fpCamera != null)
+        {
+            Transform cameraTransform = fpController.fpCamera.transform;
+            shootRay.origin = cameraTransform.position;
+            shootRay.direction = cameraTransform.forward.normalized;
+            return;
+        }
+
+        Vector3 muzzlePosition = currentMuzzle != null ? currentMuzzle.position : transform.position;
+        Vector3 aimDirection = currentMuzzle != null ? currentMuzzle.forward : transform.forward;
+        shootRay.origin = muzzlePosition;
+        shootRay.direction = ApplySpread(aimDirection).normalized;
+    }
+
+    private Vector3 GetStableTracerStart(bool isFirstPerson, Transform currentMuzzle)
+    {
+        if (isFirstPerson && currentMuzzle != null)
+        {
+            return currentMuzzle.position;
+        }
+
+        if (isFirstPerson && fpController != null && fpController.fpCamera != null)
+        {
+            return shootRay.origin + shootRay.direction * FirstPersonTracerStartOffset;
+        }
+
+        return currentMuzzle != null ? currentMuzzle.position : shootRay.origin;
+    }
+
+    private void LogShootDebug(Transform currentMuzzle, bool didHit, Vector3 tracerStart, Vector3 tracerEnd)
+    {
+        string muzzleName = currentMuzzle != null ? currentMuzzle.name : "none";
+        Vector3 muzzlePosition = currentMuzzle != null ? currentMuzzle.position : shootRay.origin;
+        Vector3 muzzleRotation = currentMuzzle != null ? currentMuzzle.rotation.eulerAngles : Vector3.zero;
+        string hitTarget = didHit && shootHit.collider != null
+            ? $"{shootHit.collider.name} at {shootHit.point:F3}"
+            : "none";
+
+        Debug.Log($"Shoot debug -> slot {activeWeaponSlotForDebug}, weapon {activeWeaponTypeForDebug}, firepoint transform '{muzzleName}', muzzle position {muzzlePosition:F3}, muzzle rotation {muzzleRotation:F1}, raycast origin {shootRay.origin:F3}, ray dir {shootRay.direction:F3}, hit target {hitTarget}, tracer {tracerStart:F3} -> {tracerEnd:F3}.", this);
+    }
+
+    private void PlayMuzzleEffects(Transform currentMuzzle, Vector3 fireDirection)
+    {
+        if (currentMuzzle == null)
+        {
+            return;
+        }
+
+        Quaternion fireRotation = fireDirection.sqrMagnitude > 0.0001f
+            ? Quaternion.LookRotation(fireDirection.normalized, Vector3.up)
+            : currentMuzzle.rotation;
+
+        if (gunLight != null)
+        {
+            gunLight.transform.SetPositionAndRotation(currentMuzzle.position, fireRotation);
+            gunLight.enabled = true;
+        }
+
+        if (gunParticles != null)
+        {
+            gunParticles.transform.SetPositionAndRotation(currentMuzzle.position, fireRotation);
+            gunParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            gunParticles.Play();
+        }
+
+        if (muzzleSmokeParticles != null)
+        {
+            muzzleSmokeParticles.transform.SetPositionAndRotation(currentMuzzle.position, fireRotation);
+            muzzleSmokeParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            muzzleSmokeParticles.Play();
         }
     }
 
@@ -315,6 +406,8 @@ public class PlayerShooting : MonoBehaviour
         if (gunAudio.volume < 0.01f) gunAudio.volume = 1f;
         gunAudio.mute = false;
 
+        ConfigureShotTracer();
+
         if (AudioListener.volume <= 0.01f)
         {
             AudioListener.volume = 1f;
@@ -322,8 +415,10 @@ public class PlayerShooting : MonoBehaviour
 
         if (gunLight == null)
         {
+            Transform lightParent = (muzzlePoint != null && muzzlePoint != transform) ? muzzlePoint : transform;
             GameObject lightObject = new GameObject("RuntimeMuzzleFlashLight");
-            lightObject.transform.SetParent(transform, false);
+            lightObject.transform.SetParent(lightParent, false);
+            lightObject.transform.localPosition = Vector3.zero;
             gunLight = lightObject.AddComponent<Light>();
             gunLight.type = LightType.Point;
             gunLight.range = 3.5f;
@@ -339,9 +434,13 @@ public class PlayerShooting : MonoBehaviour
 
         if (gunParticles == null)
         {
+            Transform particleParent = (muzzlePoint != null && muzzlePoint != transform) ? muzzlePoint : transform;
             GameObject flashObject = new GameObject("RuntimeMuzzleFlashParticles");
-            flashObject.transform.SetParent(transform, false);
+            flashObject.transform.SetParent(particleParent, false);
+            flashObject.transform.localPosition = Vector3.zero;
+            flashObject.transform.localRotation = Quaternion.identity;
             gunParticles = flashObject.AddComponent<ParticleSystem>();
+            gunParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
             ParticleSystem.MainModule main = gunParticles.main;
             main.duration = 0.08f;
@@ -350,6 +449,7 @@ public class PlayerShooting : MonoBehaviour
             main.startSize = 0.16f;
             main.startColor = new Color(1f, 0.68f, 0.26f, 1f);
             main.loop = false;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
 
             ParticleSystem.EmissionModule emission = gunParticles.emission;
             emission.rateOverTime = 0f;
@@ -360,6 +460,134 @@ public class PlayerShooting : MonoBehaviour
             shape.angle = 12f;
             shape.radius = 0.025f;
         }
+
+        if (gunParticles != null)
+        {
+            ConfigureMuzzleFlashParticles(gunParticles);
+        }
+
+        EnsureMuzzleSmokeParticles();
+    }
+
+    private void ConfigureMuzzleFlashParticles(ParticleSystem particles)
+    {
+        if (particles == null)
+        {
+            return;
+        }
+
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = 0.08f;
+        main.startLifetime = 0.055f;
+        main.startSpeed = 2.25f;
+        main.startSize = 0.18f;
+        main.startColor = new Color(1f, 0.68f, 0.22f, 1f);
+        main.loop = false;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 10) });
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 10f;
+        shape.radius = 0.018f;
+    }
+
+    private void EnsureMuzzleSmokeParticles()
+    {
+        if (muzzleSmokeParticles == null)
+        {
+            Transform existing = transform.Find("RuntimeMuzzleSmokeParticles");
+            if (existing != null)
+            {
+                muzzleSmokeParticles = existing.GetComponent<ParticleSystem>();
+            }
+        }
+
+        if (muzzleSmokeParticles != null)
+        {
+            ConfigureMuzzleSmokeParticles(muzzleSmokeParticles);
+            return;
+        }
+
+        Transform particleParent = (muzzlePoint != null && muzzlePoint != transform) ? muzzlePoint : transform;
+        GameObject smokeObject = new GameObject("RuntimeMuzzleSmokeParticles");
+        smokeObject.transform.SetParent(particleParent, false);
+        smokeObject.transform.localPosition = Vector3.zero;
+        smokeObject.transform.localRotation = Quaternion.identity;
+        muzzleSmokeParticles = smokeObject.AddComponent<ParticleSystem>();
+        muzzleSmokeParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystem.MainModule main = muzzleSmokeParticles.main;
+        main.duration = 0.16f;
+        main.startLifetime = 0.18f;
+        main.startSpeed = 0.75f;
+        main.startSize = 0.08f;
+        main.startColor = new Color(0.45f, 0.42f, 0.38f, 0.5f);
+        main.loop = false;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+        ParticleSystem.EmissionModule emission = muzzleSmokeParticles.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 5) });
+
+        ParticleSystem.ShapeModule shape = muzzleSmokeParticles.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 18f;
+        shape.radius = 0.018f;
+
+        ConfigureMuzzleSmokeParticles(muzzleSmokeParticles);
+    }
+
+    private void ConfigureMuzzleSmokeParticles(ParticleSystem particles)
+    {
+        if (particles == null)
+        {
+            return;
+        }
+
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = 0.16f;
+        main.startLifetime = 0.18f;
+        main.startSpeed = 0.75f;
+        main.startSize = 0.08f;
+        main.startColor = new Color(0.45f, 0.42f, 0.38f, 0.5f);
+        main.loop = false;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 5) });
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = ParticleSystemShapeType.Cone;
+        shape.angle = 18f;
+        shape.radius = 0.018f;
+    }
+
+    private void ConfigureShotTracer()
+    {
+        if (gunLine == null)
+        {
+            gunLine = GetComponent<LineRenderer>();
+        }
+
+        if (gunLine == null)
+        {
+            return;
+        }
+
+        gunLine.useWorldSpace = true;
+        gunLine.positionCount = 2;
+        gunLine.alignment = LineAlignment.View;
+        gunLine.startWidth = 0.055f;
+        gunLine.endWidth = 0.026f;
+        gunLine.numCapVertices = 2;
+        gunLine.startColor = new Color(1f, 0.88f, 0.12f, 1f);
+        gunLine.endColor = new Color(1f, 0.46f, 0.04f, 0.7f);
+        gunLine.enabled = false;
     }
 
     private void EnsureGeneratedAudioClips()
@@ -528,5 +756,52 @@ public class PlayerShooting : MonoBehaviour
         crosshair.color = originalCrosshairColor;
         crosshair.rectTransform.localScale = originalCrosshairScale;
         hitFeedbackRoutine = null;
+    }
+
+    private Transform FindMuzzlePoint()
+    {
+        string[] candidateNames = { "GunBarrelEnd", "MuzzlePoint", "Muzzle", "BarrelTip", "FirePoint" };
+        foreach (string n in candidateNames)
+        {
+            Transform t = transform.Find(n);
+            if (t != null) return t;
+        }
+        foreach (Transform t in GetComponentsInChildren<Transform>(true))
+        {
+            if (t == transform) continue;
+            string lower = t.name.ToLower();
+            if (lower.Contains("muzzle") || lower.Contains("barrel") || lower.Contains("firepoint") || lower.Contains("tip"))
+                return t;
+        }
+        // Runtime fallback: estimate barrel tip 0.55 units forward
+        GameObject fallback = new GameObject("RuntimeFallbackMuzzle");
+        fallback.transform.SetParent(transform, false);
+        fallback.transform.localPosition = Vector3.forward * 0.55f;
+        fallback.transform.localRotation = Quaternion.identity;
+        return fallback.transform;
+    }
+
+    private Transform FindFPMuzzlePoint()
+    {
+        GameObject fpm = GameObject.Find("FPMuzzlePoint");
+        if (fpm != null) return fpm.transform;
+
+        if (fpController != null && fpController.fpWeaponModel != null)
+        {
+            Transform fpRoot = fpController.fpWeaponModel.transform;
+            string[] names = { "GunBarrelEnd", "MuzzlePoint", "Muzzle", "FirePoint", "BarrelTip" };
+            foreach (string n in names)
+            {
+                Transform found = fpRoot.Find(n);
+                if (found != null) return found;
+            }
+            foreach (Transform t in fpController.fpWeaponModel.GetComponentsInChildren<Transform>(true))
+            {
+                string lower = t.name.ToLower();
+                if (lower.Contains("muzzle") || lower.Contains("barrel") || lower.Contains("firepoint"))
+                    return t;
+            }
+        }
+        return null;
     }
 }

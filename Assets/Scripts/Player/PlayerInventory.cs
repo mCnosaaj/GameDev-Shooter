@@ -5,6 +5,14 @@ public class PlayerInventory : MonoBehaviour
 {
     private const int DefaultSlotCount = 5;
     private const float GeneratedEquipClipLength = 0.14f;
+    private const string RuntimeMuzzleName = "RuntimeFPMuzzlePoint";
+    private const string RuntimeGunMuzzleName = "RuntimeFPMuzzlePoint_Gun";
+    private const string RuntimeRifleMuzzleName = "RuntimeFPMuzzlePoint_Rifle";
+    private const float GunMuzzleTipForwardOffset = 0.035f;
+    private const float GunMuzzleTipFaceThreshold = 0.08f;
+    private static readonly Vector3 RifleMuzzleLocalPosition = new Vector3(-0.549f, -0.063f, 0.028f);
+    private static readonly Vector3 GunMuzzleHolderFallbackLocalPosition = new Vector3(0.38f, -0.23f, 1.78f);
+    private static readonly Vector3 GunMuzzleLookDownFallbackOffset = new Vector3(0.06f, -0.18f, -0.08f);
 
     public WeaponSlot[] slots = new WeaponSlot[DefaultSlotCount];
     public int currentSlot = -1;
@@ -646,11 +654,14 @@ public class PlayerInventory : MonoBehaviour
             bool canShootWithVisibleModel = current.activeModel != null && (currentType == WeaponType.Gun || currentType == WeaponType.Rifle);
             playerShooting.enabled = canShootWithVisibleModel;
             playerShooting.fpWeaponAnimator = current.activeModel != null ? current.activeModel.GetComponentInChildren<Animator>(true) : null;
+            playerShooting.activeWeaponSlotForDebug = currentSlot + 1;
+            playerShooting.activeWeaponTypeForDebug = currentType;
 
-            Transform muzzle = current.activeModel != null ? FindMuzzleTransform(current.activeModel.transform) : null;
+            Transform muzzle = current.activeModel != null ? EnsureFpsMuzzleTransform(current, current.activeModel.transform) : null;
             if (muzzle != null)
             {
                 playerShooting.fpMuzzlePoint = muzzle;
+                Debug.Log($"Slot {currentSlot + 1} {currentType} firing point -> '{muzzle.name}', world {muzzle.position:F3}, local {muzzle.localPosition:F3}, weapon local rotation {current.activeModel.transform.localEulerAngles:F1}.", this);
             }
             else if (currentType == WeaponType.Gun || currentType == WeaponType.Rifle)
             {
@@ -677,7 +688,339 @@ public class PlayerInventory : MonoBehaviour
             }
         }
 
-        return modelRoot;
+        return null;
+    }
+
+    private Transform EnsureFpsMuzzleTransform(WeaponSlot slot, Transform modelRoot)
+    {
+        if (slot == null || modelRoot == null)
+        {
+            return null;
+        }
+
+        if (slot.type == WeaponType.Gun || slot.type == WeaponType.Rifle)
+        {
+            return EnsureBarrelTipMuzzleTransform(slot, modelRoot);
+        }
+
+        Transform existing = FindMuzzleTransform(modelRoot);
+        if (existing != null && existing != modelRoot)
+        {
+            AlignMuzzleRotation(existing);
+            return existing;
+        }
+
+        Transform runtimeMuzzle = modelRoot.Find(RuntimeMuzzleName);
+        if (runtimeMuzzle == null)
+        {
+            GameObject muzzleObject = new GameObject(RuntimeMuzzleName);
+            runtimeMuzzle = muzzleObject.transform;
+            runtimeMuzzle.SetParent(modelRoot, false);
+        }
+
+        runtimeMuzzle.localPosition = EstimateMuzzleLocalPosition(slot, modelRoot);
+        AlignMuzzleRotation(runtimeMuzzle);
+        return runtimeMuzzle;
+    }
+
+    private Transform EnsureBarrelTipMuzzleTransform(WeaponSlot slot, Transform modelRoot)
+    {
+        Transform muzzleParent = modelRoot;
+        if (muzzleParent == null)
+        {
+            return null;
+        }
+
+        string muzzleName = slot.type == WeaponType.Rifle ? RuntimeRifleMuzzleName : RuntimeGunMuzzleName;
+        Transform runtimeMuzzle = muzzleParent.Find(muzzleName);
+        if (runtimeMuzzle == null)
+        {
+            GameObject muzzleObject = new GameObject(muzzleName);
+            runtimeMuzzle = muzzleObject.transform;
+            runtimeMuzzle.SetParent(muzzleParent, false);
+        }
+        else if (runtimeMuzzle.parent != muzzleParent)
+        {
+            runtimeMuzzle.SetParent(muzzleParent, false);
+        }
+
+        if (slot.type == WeaponType.Rifle)
+        {
+            // The rifle prefab used in the scene already proved this local
+            // barrel-tip offset. Runtime copy keeps it on the equipped model.
+            runtimeMuzzle.localPosition = RifleMuzzleLocalPosition;
+        }
+        else
+        {
+            // The imported pistol has no authored muzzle child. Find the
+            // visible forward mesh tip so the flash sits on the barrel mouth.
+            runtimeMuzzle.position = ResolveGunMuzzleWorldPosition(modelRoot);
+        }
+
+        AlignMuzzleRotation(runtimeMuzzle);
+        return runtimeMuzzle;
+    }
+
+    private Vector3 ResolveGunMuzzleWorldPosition(Transform modelRoot)
+    {
+        if (TryFindForwardMeshTip(modelRoot, out Vector3 tipWorld))
+        {
+            return tipWorld;
+        }
+
+        Transform fallbackParent = weaponHolder != null ? weaponHolder : modelRoot;
+        return fallbackParent.TransformPoint(ResolveGunMuzzleFallbackLocalPosition());
+    }
+
+    private Vector3 ResolveGunMuzzleFallbackLocalPosition()
+    {
+        return GunMuzzleHolderFallbackLocalPosition + GunMuzzleLookDownFallbackOffset * GetLookDownAmount();
+    }
+
+    private bool TryFindForwardMeshTip(Transform modelRoot, out Vector3 tipWorld)
+    {
+        tipWorld = Vector3.zero;
+        if (modelRoot == null)
+        {
+            return false;
+        }
+
+        if (fpsCameraTransform == null)
+        {
+            fpsCameraTransform = FindFpsCameraTransform();
+        }
+
+        Vector3 forward = fpsCameraTransform != null ? fpsCameraTransform.forward.normalized : modelRoot.forward.normalized;
+        float maxProjection = -Mathf.Infinity;
+        int scannedCorners = 0;
+
+        foreach (MeshFilter meshFilter in modelRoot.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (meshFilter == null || meshFilter.sharedMesh == null)
+            {
+                continue;
+            }
+
+            ScanBoundsCorners(meshFilter.transform, meshFilter.sharedMesh.bounds, forward, ref maxProjection, ref scannedCorners);
+        }
+
+        foreach (SkinnedMeshRenderer skinnedRenderer in modelRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (skinnedRenderer == null)
+            {
+                continue;
+            }
+
+            ScanBoundsCorners(skinnedRenderer.transform, skinnedRenderer.localBounds, forward, ref maxProjection, ref scannedCorners);
+        }
+
+        if (scannedCorners == 0)
+        {
+            return false;
+        }
+
+        Vector3 sum = Vector3.zero;
+        int matchingCorners = 0;
+
+        foreach (MeshFilter meshFilter in modelRoot.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (meshFilter == null || meshFilter.sharedMesh == null)
+            {
+                continue;
+            }
+
+            AccumulateForwardTipCorners(meshFilter.transform, meshFilter.sharedMesh.bounds, forward, maxProjection, ref sum, ref matchingCorners);
+        }
+
+        foreach (SkinnedMeshRenderer skinnedRenderer in modelRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+        {
+            if (skinnedRenderer == null)
+            {
+                continue;
+            }
+
+            AccumulateForwardTipCorners(skinnedRenderer.transform, skinnedRenderer.localBounds, forward, maxProjection, ref sum, ref matchingCorners);
+        }
+
+        if (matchingCorners == 0)
+        {
+            return false;
+        }
+
+        tipWorld = (sum / matchingCorners) + forward * GunMuzzleTipForwardOffset;
+        return true;
+    }
+
+    private void ScanBoundsCorners(Transform source, Bounds bounds, Vector3 forward, ref float maxProjection, ref int scannedCorners)
+    {
+        if (source == null)
+        {
+            return;
+        }
+
+        Vector3 min = bounds.min;
+        Vector3 max = bounds.max;
+        ScanBoundsCorner(source, new Vector3(min.x, min.y, min.z), forward, ref maxProjection, ref scannedCorners);
+        ScanBoundsCorner(source, new Vector3(min.x, min.y, max.z), forward, ref maxProjection, ref scannedCorners);
+        ScanBoundsCorner(source, new Vector3(min.x, max.y, min.z), forward, ref maxProjection, ref scannedCorners);
+        ScanBoundsCorner(source, new Vector3(min.x, max.y, max.z), forward, ref maxProjection, ref scannedCorners);
+        ScanBoundsCorner(source, new Vector3(max.x, min.y, min.z), forward, ref maxProjection, ref scannedCorners);
+        ScanBoundsCorner(source, new Vector3(max.x, min.y, max.z), forward, ref maxProjection, ref scannedCorners);
+        ScanBoundsCorner(source, new Vector3(max.x, max.y, min.z), forward, ref maxProjection, ref scannedCorners);
+        ScanBoundsCorner(source, new Vector3(max.x, max.y, max.z), forward, ref maxProjection, ref scannedCorners);
+    }
+
+    private void AccumulateForwardTipCorners(Transform source, Bounds bounds, Vector3 forward, float maxProjection, ref Vector3 sum, ref int matchingCorners)
+    {
+        if (source == null)
+        {
+            return;
+        }
+
+        Vector3 min = bounds.min;
+        Vector3 max = bounds.max;
+        AccumulateForwardTipCorner(source, new Vector3(min.x, min.y, min.z), forward, maxProjection, ref sum, ref matchingCorners);
+        AccumulateForwardTipCorner(source, new Vector3(min.x, min.y, max.z), forward, maxProjection, ref sum, ref matchingCorners);
+        AccumulateForwardTipCorner(source, new Vector3(min.x, max.y, min.z), forward, maxProjection, ref sum, ref matchingCorners);
+        AccumulateForwardTipCorner(source, new Vector3(min.x, max.y, max.z), forward, maxProjection, ref sum, ref matchingCorners);
+        AccumulateForwardTipCorner(source, new Vector3(max.x, min.y, min.z), forward, maxProjection, ref sum, ref matchingCorners);
+        AccumulateForwardTipCorner(source, new Vector3(max.x, min.y, max.z), forward, maxProjection, ref sum, ref matchingCorners);
+        AccumulateForwardTipCorner(source, new Vector3(max.x, max.y, min.z), forward, maxProjection, ref sum, ref matchingCorners);
+        AccumulateForwardTipCorner(source, new Vector3(max.x, max.y, max.z), forward, maxProjection, ref sum, ref matchingCorners);
+    }
+
+    private void ScanBoundsCorner(Transform source, Vector3 localCorner, Vector3 forward, ref float maxProjection, ref int scannedCorners)
+    {
+        Vector3 cornerWorld = source.TransformPoint(localCorner);
+        maxProjection = Mathf.Max(maxProjection, Vector3.Dot(cornerWorld, forward));
+        scannedCorners++;
+    }
+
+    private void AccumulateForwardTipCorner(Transform source, Vector3 localCorner, Vector3 forward, float maxProjection, ref Vector3 sum, ref int matchingCorners)
+    {
+        Vector3 cornerWorld = source.TransformPoint(localCorner);
+        float projection = Vector3.Dot(cornerWorld, forward);
+        if (maxProjection - projection > GunMuzzleTipFaceThreshold)
+        {
+            return;
+        }
+
+        sum += cornerWorld;
+        matchingCorners++;
+    }
+
+    private Vector3 EstimateMuzzleLocalPosition(WeaponSlot slot, Transform modelRoot)
+    {
+        if (slot.type == WeaponType.Gun)
+        {
+            return EstimateForwardBoundsTip(modelRoot, new Vector3(0f, 0.035f, 0.62f));
+        }
+
+        if (slot.type == WeaponType.Rifle)
+        {
+            return EstimateForwardBoundsTip(modelRoot, new Vector3(-0.55f, -0.06f, 0.03f));
+        }
+
+        return Vector3.zero;
+    }
+
+    private Vector3 EstimateForwardBoundsTip(Transform modelRoot, Vector3 fallback)
+    {
+        if (modelRoot == null)
+        {
+            return fallback;
+        }
+
+        Renderer[] renderers = modelRoot.GetComponentsInChildren<Renderer>(true);
+        if (renderers == null || renderers.Length == 0)
+        {
+            return fallback;
+        }
+
+        bool hasBounds = false;
+        Vector3 min = Vector3.zero;
+        Vector3 max = Vector3.zero;
+
+        foreach (Renderer renderer in renderers)
+        {
+            if (renderer == null || !renderer.enabled)
+            {
+                continue;
+            }
+
+            Bounds bounds = renderer.bounds;
+            Vector3[] corners =
+            {
+                new Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
+                new Vector3(bounds.min.x, bounds.min.y, bounds.max.z),
+                new Vector3(bounds.min.x, bounds.max.y, bounds.min.z),
+                new Vector3(bounds.min.x, bounds.max.y, bounds.max.z),
+                new Vector3(bounds.max.x, bounds.min.y, bounds.min.z),
+                new Vector3(bounds.max.x, bounds.min.y, bounds.max.z),
+                new Vector3(bounds.max.x, bounds.max.y, bounds.min.z),
+                new Vector3(bounds.max.x, bounds.max.y, bounds.max.z)
+            };
+
+            foreach (Vector3 corner in corners)
+            {
+                Vector3 local = modelRoot.InverseTransformPoint(corner);
+                if (!hasBounds)
+                {
+                    min = local;
+                    max = local;
+                    hasBounds = true;
+                }
+                else
+                {
+                    min = Vector3.Min(min, local);
+                    max = Vector3.Max(max, local);
+                }
+            }
+        }
+
+        if (!hasBounds)
+        {
+            return fallback;
+        }
+
+        Vector3 center = (min + max) * 0.5f;
+        Vector3 localCameraForward = fpsCameraTransform != null
+            ? modelRoot.InverseTransformDirection(fpsCameraTransform.forward).normalized
+            : Vector3.forward;
+
+        float absX = Mathf.Abs(localCameraForward.x);
+        float absY = Mathf.Abs(localCameraForward.y);
+        float absZ = Mathf.Abs(localCameraForward.z);
+        Vector3 muzzle = center;
+
+        if (absX >= absY && absX >= absZ)
+        {
+            muzzle.x = localCameraForward.x >= 0f ? max.x : min.x;
+        }
+        else if (absY >= absX && absY >= absZ)
+        {
+            muzzle.y = localCameraForward.y >= 0f ? max.y : min.y;
+        }
+        else
+        {
+            muzzle.z = localCameraForward.z >= 0f ? max.z : min.z;
+        }
+
+        muzzle += localCameraForward * 0.045f;
+        return muzzle;
+    }
+
+    private void AlignMuzzleRotation(Transform muzzle)
+    {
+        if (muzzle == null)
+        {
+            return;
+        }
+
+        if (fpsCameraTransform != null)
+        {
+            muzzle.rotation = Quaternion.LookRotation(fpsCameraTransform.forward, fpsCameraTransform.up);
+        }
     }
 
     private void ApplyWeaponDefinition(WeaponSlot slot)
@@ -846,6 +1189,27 @@ public class PlayerInventory : MonoBehaviour
             ApplyHeldPose(slot, slot.activeModel.transform);
             ApplyGunFloorLookOffset(slot.activeModel, slot.activeModel.transform);
         }
+
+        RefreshActiveFiringPoint(slot);
+    }
+
+    private void RefreshActiveFiringPoint(WeaponSlot slot)
+    {
+        if (playerShooting == null || slot == null || slot.activeModel == null)
+        {
+            return;
+        }
+
+        if (slot.type != WeaponType.Gun && slot.type != WeaponType.Rifle)
+        {
+            return;
+        }
+
+        Transform muzzle = EnsureFpsMuzzleTransform(slot, slot.activeModel.transform);
+        if (muzzle != null)
+        {
+            playerShooting.fpMuzzlePoint = muzzle;
+        }
     }
 
     private void ApplyGunFloorLookOffset(GameObject gunModel, Transform modelTransform)
@@ -1004,7 +1368,7 @@ public class PlayerInventory : MonoBehaviour
             case WeaponType.Rifle:
                 return new Vector3(0.32f, -0.25f, 0.86f);
             case WeaponType.Gun:
-                return new Vector3(0.38f, -0.3f, 0.78f);
+                return new Vector3(0.36f, -0.27f, 0.78f);
             default:
                 return new Vector3(0.32f, -0.24f, 0.72f);
         }
@@ -1026,9 +1390,9 @@ public class PlayerInventory : MonoBehaviour
             case WeaponType.Rifle:
                 return new Vector3(3f, -90f, 0f);
             case WeaponType.Gun:
-                return new Vector3(76f, -82f, -6f);
+                return new Vector3(3f, -90f, 0f);
             default:
-                return new Vector3(76f, -82f, -6f);
+                return new Vector3(3f, -90f, 0f);
         }
     }
 
@@ -1048,7 +1412,7 @@ public class PlayerInventory : MonoBehaviour
             case WeaponType.Rifle:
                 return Vector3.one * 1.05f;
             case WeaponType.Gun:
-                return Vector3.one * 2.2f;
+                return Vector3.one * 2.05f;
             default:
                 return Vector3.one;
         }
