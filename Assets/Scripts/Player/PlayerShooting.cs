@@ -33,6 +33,12 @@ public class PlayerShooting : MonoBehaviour
     public float lowAmmoPercent = 0.25f;
     public float hitMarkerScale = 1.5f;
 
+    [Header("Audio Mix")]
+    [Range(0f, 1f)] public float fireVolume = 0.95f;
+    [Range(0f, 1f)] public float reloadVolume = 0.65f;
+    [Range(0f, 1f)] public float emptyVolume = 0.55f;
+    [Range(0f, 1f)] public float hitVolume = 0.45f;
+
     private Vector3 originalCrosshairScale;
     private Color originalCrosshairColor = Color.white;
     private Color originalAmmoColor = Color.white;
@@ -51,6 +57,8 @@ public class PlayerShooting : MonoBehaviour
     private AudioClip generatedReloadClip;
     private AudioClip generatedEmptyClip;
     private AudioClip generatedHitClip;
+    private AudioClip originalAudioSourceFireClip;
+    private Coroutine hitFeedbackRoutine;
 
     public Animator fpWeaponAnimator;
     private FirstPersonController fpController;
@@ -63,7 +71,8 @@ public class PlayerShooting : MonoBehaviour
         shootableMask = LayerMask.GetMask("Shootable");
         gunParticles = GetComponent<ParticleSystem>();
         gunLine = GetComponent<LineRenderer>();
-        gunAudio = GetComponent<AudioSource>();
+        gunAudio = FindGunAudioSource();
+        originalAudioSourceFireClip = GetAudioSourceClip(gunAudio);
         gunLight = GetComponent<Light>();
         fpController = GetComponentInParent<FirstPersonController>();
         ApplyWeaponDefinition(weaponDefinition, false);
@@ -138,10 +147,7 @@ public class PlayerShooting : MonoBehaviour
         isReloading = true;
         UpdateAmmoUI();
 
-        if (gunAudio != null && reloadClip != null)
-        {
-            gunAudio.PlayOneShot(reloadClip);
-        }
+        PlayWeaponSound(reloadClip, reloadVolume);
 
         yield return new WaitForSeconds(reloadDuration);
         currentAmmo = magazineSize;
@@ -170,17 +176,7 @@ public class PlayerShooting : MonoBehaviour
         bool isFP = fpController != null && fpController.IsFirstPerson();
         Transform currentMuzzle = (isFP && fpMuzzlePoint != null) ? fpMuzzlePoint : muzzlePoint;
 
-        if (gunAudio != null)
-        {
-            if (fireClip != null)
-            {
-                gunAudio.PlayOneShot(fireClip);
-            }
-            else
-            {
-                gunAudio.Play();
-            }
-        }
+        PlayGunshotFeedback();
 
         if (gunLight != null) gunLight.enabled = true;
         
@@ -225,8 +221,12 @@ public class PlayerShooting : MonoBehaviour
             if (enemyHealth != null)
             {
                 enemyHealth.TakeDamage(damagePerShot, shootHit.point);
-                if (crosshair != null) StartCoroutine(HitFeedback());
-                if (gunAudio != null && hitClip != null) gunAudio.PlayOneShot(hitClip);
+                if (crosshair != null)
+                {
+                    if (hitFeedbackRoutine != null) StopCoroutine(hitFeedbackRoutine);
+                    hitFeedbackRoutine = StartCoroutine(HitFeedback());
+                }
+                PlayWeaponSound(hitClip, hitVolume);
             }
             SpawnImpactFeedback(shootHit);
             if (gunLine != null) gunLine.SetPosition(1, shootHit.point);
@@ -306,8 +306,18 @@ public class PlayerShooting : MonoBehaviour
         if (gunAudio == null)
         {
             gunAudio = gameObject.AddComponent<AudioSource>();
-            gunAudio.playOnAwake = false;
-            gunAudio.spatialBlend = 0.15f;
+        }
+
+        gunAudio.playOnAwake = false;
+        gunAudio.spatialBlend = 0f;
+        gunAudio.dopplerLevel = 0f;
+        gunAudio.priority = 32;
+        if (gunAudio.volume < 0.01f) gunAudio.volume = 1f;
+        gunAudio.mute = false;
+
+        if (AudioListener.volume <= 0.01f)
+        {
+            AudioListener.volume = 1f;
         }
 
         if (gunLight == null)
@@ -356,7 +366,7 @@ public class PlayerShooting : MonoBehaviour
     {
         if (generatedFireClip == null)
         {
-            generatedFireClip = CreateToneClip("RuntimeGunShot", 0.09f, 120f, 0.7f, 23f);
+            generatedFireClip = CreateGunshotClip();
         }
 
         if (generatedReloadClip == null)
@@ -374,10 +384,47 @@ public class PlayerShooting : MonoBehaviour
             generatedHitClip = CreateToneClip("RuntimeEnemyHit", 0.08f, 210f, 0.35f, 14f);
         }
 
+        if (fireClip == null) fireClip = GetOriginalFireClip();
         if (fireClip == null) fireClip = generatedFireClip;
         if (reloadClip == null) reloadClip = generatedReloadClip;
         if (emptyClip == null) emptyClip = generatedEmptyClip;
         if (hitClip == null) hitClip = generatedHitClip;
+    }
+
+    private AudioSource FindGunAudioSource()
+    {
+        AudioSource[] sources = GetComponents<AudioSource>();
+        if (sources == null || sources.Length == 0)
+        {
+            return null;
+        }
+
+        // If duplicate AudioSources are ever added, prefer the one with the
+        // original inspector gunshot clip instead of a blank runtime source.
+        foreach (AudioSource source in sources)
+        {
+            if (GetAudioSourceClip(source) != null)
+            {
+                return source;
+            }
+        }
+
+        return sources[0];
+    }
+
+    private AudioClip GetOriginalFireClip()
+    {
+        if (originalAudioSourceFireClip == null)
+        {
+            originalAudioSourceFireClip = GetAudioSourceClip(gunAudio);
+        }
+
+        return originalAudioSourceFireClip;
+    }
+
+    private AudioClip GetAudioSourceClip(AudioSource source)
+    {
+        return source != null ? source.clip : null;
     }
 
     private AudioClip CreateToneClip(string clipName, float length, float frequency, float volume, float decay)
@@ -400,6 +447,29 @@ public class PlayerShooting : MonoBehaviour
         return clip;
     }
 
+    private AudioClip CreateGunshotClip()
+    {
+        int sampleRate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 44100;
+        int sampleCount = Mathf.CeilToInt(sampleRate * 0.16f);
+        float[] samples = new float[sampleCount];
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float t = i / (float)sampleRate;
+            float normalized = i / (float)sampleCount;
+            float crackEnvelope = Mathf.Exp(-normalized * 35f);
+            float bodyEnvelope = Mathf.Exp(-normalized * 11f);
+            float crack = Random.Range(-1f, 1f) * crackEnvelope * 0.75f;
+            float body = Mathf.Sin(2f * Mathf.PI * 92f * t) * bodyEnvelope * 0.55f;
+            float metal = Mathf.Sin(2f * Mathf.PI * 1220f * t) * crackEnvelope * 0.18f;
+            samples[i] = Mathf.Clamp(crack + body + metal, -1f, 1f);
+        }
+
+        AudioClip clip = AudioClip.Create("RuntimeFPSGunshot", sampleCount, 1, sampleRate, false);
+        clip.SetData(samples, 0);
+        return clip;
+    }
+
     private void SpawnDefaultImpactFeedback(RaycastHit hit)
     {
         GameObject impact = new GameObject("RuntimeBulletImpact");
@@ -407,6 +477,7 @@ public class PlayerShooting : MonoBehaviour
         impact.transform.rotation = Quaternion.LookRotation(hit.normal);
 
         ParticleSystem particles = impact.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         ParticleSystem.MainModule main = particles.main;
         main.duration = 0.12f;
         main.startLifetime = 0.16f;
@@ -430,9 +501,22 @@ public class PlayerShooting : MonoBehaviour
     private void PlayEmptyFeedback()
     {
         timer = 0f;
-        if (gunAudio != null && emptyClip != null)
+        PlayWeaponSound(emptyClip, emptyVolume);
+    }
+
+    private void PlayGunshotFeedback()
+    {
+        EnsureFeedbackComponents();
+        EnsureGeneratedAudioClips();
+        PlayWeaponSound(fireClip, fireVolume);
+    }
+
+    private void PlayWeaponSound(AudioClip clip, float volume)
+    {
+        EnsureFeedbackComponents();
+        if (clip != null && gunAudio != null && gunAudio.enabled && gameObject.activeInHierarchy)
         {
-            gunAudio.PlayOneShot(emptyClip);
+            gunAudio.PlayOneShot(clip, Mathf.Clamp01(volume));
         }
     }
 
@@ -443,5 +527,6 @@ public class PlayerShooting : MonoBehaviour
         yield return new WaitForSeconds(0.1f);
         crosshair.color = originalCrosshairColor;
         crosshair.rectTransform.localScale = originalCrosshairScale;
+        hitFeedbackRoutine = null;
     }
 }

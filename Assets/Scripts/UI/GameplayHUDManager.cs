@@ -17,16 +17,20 @@ public class GameplayHUDManager : MonoBehaviour
     private Text waveText;
     private Text enemiesText;
     private Text healthText;
+    private Text healthStatusText;
     private Text shopHintText;
     private Text shopMessageText;
     private Text countdownText;
     private CanvasGroup countdownGroup;
+    private RectTransform healthPanel;
+    private Image healthFillImage;
 
     private EnemyManager enemyManager;
     private PlayerHealth playerHealth;
     private PlayerShooting playerShooting;
     private WeaponUpgradeManager upgradeManager;
     private float shopMessageTimer;
+    private float rebindCooldown;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
@@ -81,7 +85,12 @@ public class GameplayHUDManager : MonoBehaviour
     {
         if (enemyManager == null || playerHealth == null || playerShooting == null)
         {
-            RebindSceneReferences();
+            rebindCooldown -= Time.deltaTime;
+            if (rebindCooldown <= 0f)
+            {
+                rebindCooldown = 1f;
+                RebindSceneReferences();
+            }
         }
 
         if (waveText != null && enemyManager != null)
@@ -94,10 +103,7 @@ public class GameplayHUDManager : MonoBehaviour
             enemiesText.text = $"Enemies Left: {Mathf.Max(0, enemyManager.EnemiesLeft)}";
         }
 
-        if (healthText != null && playerHealth != null)
-        {
-            healthText.text = $"Health {Mathf.Max(0, playerHealth.currentHealth)} / {playerHealth.startingHealth}";
-        }
+        UpdateHealthHud();
 
         if (shopMessageText != null && shopMessageTimer > 0f)
         {
@@ -158,9 +164,7 @@ public class GameplayHUDManager : MonoBehaviour
         Anchor(enemiesText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -113f), new Vector2(300f, 32f), new Vector2(0f, 1f));
         AddTextShadow(enemiesText, Color.black);
 
-        healthText = CreateText("HealthValueText", root, "Health 100 / 100", 18, TextAnchor.MiddleLeft, new Color(0.95f, 0.88f, 0.82f, 1f));
-        Anchor(healthText.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(30f, 34f), new Vector2(280f, 32f), new Vector2(0f, 0f));
-        AddTextShadow(healthText, Color.black);
+        BuildHealthHud(root);
 
         shopHintText = CreateText("ShopHintText", root, "SHOP: Press U for cursor", 17, TextAnchor.MiddleRight, new Color(0.75f, 0.7f, 0.66f, 1f));
         Anchor(shopHintText.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-28f, -76f), new Vector2(250f, 30f), new Vector2(1f, 1f));
@@ -234,6 +238,8 @@ public class GameplayHUDManager : MonoBehaviour
 
     private void StyleHealthSlider()
     {
+        HideLegacyHeartIcon();
+
         if (playerHealth == null || playerHealth.healthSlider == null)
         {
             return;
@@ -242,19 +248,101 @@ public class GameplayHUDManager : MonoBehaviour
         RectTransform rect = playerHealth.healthSlider.GetComponent<RectTransform>();
         if (rect != null)
         {
-            Anchor(rect, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(30f, 70f), new Vector2(250f, 12f), new Vector2(0f, 0f));
+            if (healthPanel != null)
+            {
+                rect.SetParent(healthPanel, false);
+            }
+
+            Anchor(rect, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(16f, 18f), new Vector2(-32f, 16f), new Vector2(0f, 0f));
         }
+
+        playerHealth.healthSlider.minValue = 0f;
+        playerHealth.healthSlider.maxValue = playerHealth.startingHealth;
+        playerHealth.healthSlider.value = playerHealth.currentHealth;
 
         Image[] images = playerHealth.healthSlider.GetComponentsInChildren<Image>(true);
         foreach (Image image in images)
         {
             if (image.name.ToLowerInvariant().Contains("fill"))
             {
-                image.color = new Color(0.85f, 0.08f, 0.08f, 0.94f);
+                image.color = new Color(0.9f, 0.05f, 0.06f, 0.98f);
+                healthFillImage = image;
             }
             else if (image.name.ToLowerInvariant().Contains("background"))
             {
-                image.color = new Color(0.05f, 0.045f, 0.06f, 0.82f);
+                image.color = new Color(0.02f, 0.018f, 0.025f, 0.95f);
+            }
+        }
+    }
+
+    private void BuildHealthHud(RectTransform root)
+    {
+        healthPanel = CreateRect("LifePanel", root);
+        Anchor(healthPanel, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24f, 24f), new Vector2(330f, 84f), new Vector2(0f, 0f));
+
+        Image panelImage = healthPanel.gameObject.AddComponent<Image>();
+        panelImage.color = new Color(0.015f, 0.014f, 0.02f, 0.78f);
+        panelImage.raycastTarget = false;
+        AddOutline(healthPanel.gameObject, new Color(0.48f, 0.02f, 0.04f, 0.78f), new Vector2(2f, -2f));
+
+        RectTransform accent = CreateRect("LifeAccent", healthPanel);
+        Anchor(accent, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -4f), new Vector2(0f, 4f), new Vector2(0f, 1f));
+        Image accentImage = accent.gameObject.AddComponent<Image>();
+        accentImage.color = new Color(0.85f, 0.04f, 0.05f, 0.95f);
+        accentImage.raycastTarget = false;
+
+        Text lifeLabel = CreateText("LifeLabel", healthPanel, "LIFE", 15, TextAnchor.MiddleLeft, new Color(0.9f, 0.12f, 0.1f, 1f));
+        Anchor(lifeLabel.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -17f), new Vector2(90f, 24f), new Vector2(0f, 1f));
+        lifeLabel.fontStyle = FontStyle.Bold;
+        AddTextShadow(lifeLabel, Color.black);
+
+        healthText = CreateText("HealthValueText", healthPanel, "100 / 100", 22, TextAnchor.MiddleRight, new Color(0.96f, 0.9f, 0.82f, 1f));
+        Anchor(healthText.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-16f, -18f), new Vector2(180f, 28f), new Vector2(1f, 1f));
+        healthText.fontStyle = FontStyle.Bold;
+        AddTextShadow(healthText, Color.black);
+
+        healthStatusText = CreateText("LifeStatusText", healthPanel, "STABLE", 13, TextAnchor.MiddleLeft, new Color(0.72f, 0.68f, 0.62f, 1f));
+        Anchor(healthStatusText.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, 4f), new Vector2(180f, 20f), new Vector2(0f, 0f));
+        AddTextShadow(healthStatusText, Color.black);
+    }
+
+    private void UpdateHealthHud()
+    {
+        if (playerHealth == null)
+        {
+            return;
+        }
+
+        int current = Mathf.Max(0, playerHealth.currentHealth);
+        int max = Mathf.Max(1, playerHealth.startingHealth);
+        float percent = Mathf.Clamp01(current / (float)max);
+
+        if (healthText != null)
+        {
+            healthText.text = $"{current} / {max}";
+            healthText.color = percent <= 0.25f ? new Color(1f, 0.32f, 0.22f, 1f) : new Color(0.96f, 0.9f, 0.82f, 1f);
+        }
+
+        if (healthStatusText != null)
+        {
+            healthStatusText.text = percent <= 0.25f ? "CRITICAL" : percent <= 0.55f ? "WOUNDED" : "STABLE";
+            healthStatusText.color = percent <= 0.25f ? new Color(1f, 0.12f, 0.08f, 1f) : percent <= 0.55f ? new Color(1f, 0.55f, 0.18f, 1f) : new Color(0.72f, 0.68f, 0.62f, 1f);
+        }
+
+        if (healthFillImage != null)
+        {
+            healthFillImage.color = Color.Lerp(new Color(0.95f, 0.04f, 0.04f, 1f), new Color(0.85f, 0.08f, 0.08f, 1f), percent);
+        }
+    }
+
+    private void HideLegacyHeartIcon()
+    {
+        RectTransform[] rects = Object.FindObjectsByType<RectTransform>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (RectTransform rect in rects)
+        {
+            if (rect != null && rect.name == "Heart")
+            {
+                rect.gameObject.SetActive(false);
             }
         }
     }

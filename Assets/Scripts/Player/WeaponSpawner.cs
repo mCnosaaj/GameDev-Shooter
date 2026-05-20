@@ -12,6 +12,7 @@ public class WeaponSpawner : MonoBehaviour
 
     private GameObject currentInstance;
     private bool isWaitingForRespawn;
+    private bool hasSpawnedAtLeastOnce;
     private float respawnTimer;
 
     private void Start()
@@ -23,6 +24,12 @@ public class WeaponSpawner : MonoBehaviour
     {
         if (!isWaitingForRespawn)
         {
+            if (hasSpawnedAtLeastOnce && currentInstance == null)
+            {
+                Debug.LogWarning($"Respawn recovery: {type} pickup reference was missing, restarting timer.", this);
+                StartRespawnTimer();
+            }
+
             return;
         }
 
@@ -37,6 +44,7 @@ public class WeaponSpawner : MonoBehaviour
     {
         if (isWaitingForRespawn)
         {
+            Debug.LogWarning($"Pickup ignored for {type}: respawn timer is already running.", this);
             return;
         }
 
@@ -53,9 +61,14 @@ public class WeaponSpawner : MonoBehaviour
             return;
         }
 
+        if (type == WeaponType.Grenade)
+        {
+            Debug.Log($"Grenade picked up by player. Starting respawn from spawner '{name}'.", this);
+        }
+
         currentInstance = null;
         HidePickupImmediately(pickedObject);
-        Debug.Log($"Weapon destroyed: {pickedObject.name}.", this);
+        Debug.Log(type == WeaponType.Grenade ? $"Grenade destroyed: {pickedObject.name}." : $"Weapon destroyed: {pickedObject.name}.", this);
         Destroy(pickedObject);
 
         StartRespawnTimer();
@@ -69,7 +82,7 @@ public class WeaponSpawner : MonoBehaviour
 
         if (currentInstance != null)
         {
-            Debug.Log($"Weapon respawned: {type}.", this);
+            Debug.Log(type == WeaponType.Grenade ? $"Grenade respawned at {transform.position}." : $"Weapon respawned: {type}.", this);
         }
     }
 
@@ -112,12 +125,17 @@ public class WeaponSpawner : MonoBehaviour
         currentInstance.SetActive(true);
         SetCollidersEnabled(currentInstance, true);
         SetRenderersEnabled(currentInstance, true);
+        pickup.ResetForSpawn();
+        hasSpawnedAtLeastOnce = true;
+
+        Debug.Log($"Spawned {type} pickup at {transform.position}.", this);
     }
 
     private void StartRespawnTimer()
     {
         isWaitingForRespawn = true;
         respawnTimer = 0f;
+        Debug.Log($"Respawn timer started for {type}. Delay: {GetRespawnDelay():0.0}s.", this);
     }
 
     private float GetRespawnDelay()

@@ -10,16 +10,23 @@ public class PickupVisuals : MonoBehaviour
     public float glowIntensity = 1.6f;
 
     private Vector3 startPosition;
+    private bool startPositionSet;
     private Light glowLight;
 
     private void OnEnable()
     {
-        startPosition = transform.position;
+        startPositionSet = false;
         EnsureGlow();
     }
 
     private void Update()
     {
+        if (!startPositionSet)
+        {
+            startPosition = transform.position;
+            startPositionSet = true;
+        }
+
         transform.Rotate(Vector3.up, rotationSpeed * Time.deltaTime, Space.World);
 
         float newY = startPosition.y + Mathf.Sin(Time.time * bobSpeed) * bobAmount;

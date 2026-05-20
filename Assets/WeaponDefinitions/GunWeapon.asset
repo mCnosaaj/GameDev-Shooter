@@ -31,7 +31,7 @@ MonoBehaviour:
   fpsLocalEulerAngles: {x: 76, y: -82, z: -6}
   fpsLocalScale: {x: 2.2, y: 2.2, z: 2.2}
   equipClip: {fileID: 0}
-  fireClip: {fileID: 0}
+  fireClip: {fileID: 8300000, guid: fa7f046ce321d4021b5e753bf1152916, type: 3}
   reloadClip: {fileID: 0}
   emptyClip: {fileID: 0}
   hitClip: {fileID: 0}

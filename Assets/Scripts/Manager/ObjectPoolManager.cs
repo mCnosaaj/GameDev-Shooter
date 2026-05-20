@@ -118,7 +118,7 @@ public sealed class ObjectPoolManager : MonoBehaviour
 
     private void ReleaseInternal(GameObject pooledObject, GameObject prefab)
     {
-        if (pooledObject == null || prefab == null)
+        if (pooledObject == null || prefab == null || !pooledObject.activeSelf)
         {
             return;
         }

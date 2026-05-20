@@ -47,6 +47,7 @@ public class FirstPersonController : MonoBehaviour
     private bool isMoving;
     private bool isSprinting;
     private bool isCrouching;
+    private UIMaster cachedUIMaster;
 
     void Start()
     {
@@ -167,10 +168,14 @@ public class FirstPersonController : MonoBehaviour
             if (mainCamera != null) mainCamera.enabled = false;
             if (mainAL != null) mainAL.enabled = false;
 
-            if (fpCamera != null) 
+            if (fpCamera != null)
             {
                 fpCamera.gameObject.SetActive(true);
                 fpCamera.enabled = true;
+                if (fpAL == null)
+                {
+                    fpAL = fpCamera.gameObject.AddComponent<AudioListener>();
+                }
             }
             if (fpAL != null) fpAL.enabled = true;
 
@@ -211,8 +216,8 @@ public class FirstPersonController : MonoBehaviour
 
     private void OnApplicationFocus(bool hasFocus)
     {
-        UIMaster uiMaster = FindFirstObjectByType<UIMaster>();
-        bool shopOpen = uiMaster != null && uiMaster.IsShopOpen();
+        if (cachedUIMaster == null) cachedUIMaster = FindFirstObjectByType<UIMaster>();
+        bool shopOpen = cachedUIMaster != null && cachedUIMaster.IsShopOpen();
         if (hasFocus && isFirstPerson && Time.timeScale != 0f && !shopOpen)
         {
             Cursor.lockState = CursorLockMode.Locked;

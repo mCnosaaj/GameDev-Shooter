@@ -22,6 +22,10 @@ public class EnemyFactory : MonoBehaviour, IFactory
     public float spawnClearRadius = 0.45f;
     public float spawnClearHeight = 0.85f;
     public int fallbackSpawnAttempts = 18;
+    public bool preferDynamicSpawnNearPlayer = true;
+    public bool allowEmergencySpawn = true;
+    public int emergencySpawnAttempts = 24;
+    public float emergencyClearRadius = 0.2f;
     public bool drawSpawnGizmos = true;
 
     private Transform player;
@@ -103,6 +107,11 @@ public class EnemyFactory : MonoBehaviour, IFactory
         spawnSource = "Factory fallback";
         CachePlayer();
 
+        if (preferDynamicSpawnNearPlayer && TryResolveDynamicSpawn(out position, out rotation, out spawnSource))
+        {
+            return true;
+        }
+
         if (spawnPoints != null && spawnPoints.Length > 0)
         {
             int startIndex = randomizeSpawnPoint ? Random.Range(0, spawnPoints.Length) : Mathf.Clamp(tag, 0, spawnPoints.Length - 1);
@@ -126,6 +135,25 @@ public class EnemyFactory : MonoBehaviour, IFactory
             }
         }
 
+        if (!preferDynamicSpawnNearPlayer && TryResolveDynamicSpawn(out position, out rotation, out spawnSource))
+        {
+            return true;
+        }
+
+        if (allowEmergencySpawn && TryResolveEmergencySpawn(out position, out rotation, out spawnSource))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryResolveDynamicSpawn(out Vector3 position, out Quaternion rotation, out string spawnSource)
+    {
+        position = transform.position;
+        rotation = transform.rotation;
+        spawnSource = "runtime fallback";
+
         // If scene markers are bad, use a safe point around the player on the NavMesh.
         for (int i = 0; i < Mathf.Max(1, fallbackSpawnAttempts); i++)
         {
@@ -141,6 +169,56 @@ public class EnemyFactory : MonoBehaviour, IFactory
                 spawnSource = $"runtime fallback attempt {i + 1}";
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    private bool TryResolveEmergencySpawn(out Vector3 position, out Quaternion rotation, out string spawnSource)
+    {
+        position = transform.position;
+        rotation = transform.rotation;
+        spawnSource = "emergency fallback";
+
+        Vector3 center = player != null ? player.position : transform.position;
+        float minRadius = Mathf.Max(3f, minSpawnDistanceFromPlayer * 0.7f);
+        float maxRadius = Mathf.Max(minRadius + 2f, fallbackMaxRadius);
+
+        for (int i = 0; i < Mathf.Max(1, emergencySpawnAttempts); i++)
+        {
+            Vector2 randomCircle = Random.insideUnitCircle.normalized * Random.Range(minRadius, maxRadius);
+            Vector3 candidate = center + new Vector3(randomCircle.x, 0f, randomCircle.y);
+
+            if (!TryProjectToGroundAndNavMesh(candidate, out position))
+            {
+                continue;
+            }
+
+            if (player != null)
+            {
+                float distanceToPlayer = Vector3.Distance(position, player.position);
+                if (distanceToPlayer < minRadius)
+                {
+                    continue;
+                }
+
+                if (requireReachablePathToPlayer && !HasCompletePathToPlayer(position))
+                {
+                    continue;
+                }
+            }
+
+            if (!HasEmergencyClearance(position))
+            {
+                continue;
+            }
+
+            Vector3 lookDirection = player != null ? player.position - position : transform.forward;
+            lookDirection.y = 0f;
+            rotation = lookDirection.sqrMagnitude > 0.01f ? Quaternion.LookRotation(lookDirection.normalized) : transform.rotation;
+            spawnSource = $"emergency fallback attempt {i + 1}";
+            Debug.LogWarning($"EnemyFactory used emergency spawn at {position}. Check scene spawn points if this happens often.", this);
+            return true;
         }
 
         return false;
@@ -229,6 +307,27 @@ public class EnemyFactory : MonoBehaviour, IFactory
         foreach (Collider blocker in blockers)
         {
             if (blocker == null || IsSpawnMarkerCollider(blocker))
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool HasEmergencyClearance(Vector3 position)
+    {
+        Collider[] blockers = Physics.OverlapSphere(position + Vector3.up * spawnClearHeight, emergencyClearRadius, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        foreach (Collider blocker in blockers)
+        {
+            if (blocker == null || IsSpawnMarkerCollider(blocker))
+            {
+                continue;
+            }
+
+            if (blocker.GetComponentInParent<EnemyHealth>() != null)
             {
                 continue;
             }

@@ -14,6 +14,7 @@ public class WeaponPickup : MonoBehaviour
     public AudioClip pickupClip;
     [SerializeField, Min(0.25f)] private float pickupDistance = 1.15f;
     [SerializeField] private KeyCode pickupKey = KeyCode.E;
+    [SerializeField] private bool allowPickupWhenAlreadyOwned;
 
     [HideInInspector] public WeaponSpawner spawner;
 
@@ -146,7 +147,7 @@ public class WeaponPickup : MonoBehaviour
                 continue;
             }
 
-            if (inventory.HasWeapon(pickup.type))
+            if (inventory.HasWeapon(pickup.type) && !pickup.CanPickupWhenAlreadyOwned())
             {
                 continue;
             }
@@ -194,6 +195,11 @@ public class WeaponPickup : MonoBehaviour
             return;
         }
 
+        if (type == WeaponType.Grenade)
+        {
+            Debug.Log($"Grenade picked up: {name} at {transform.position}.", this);
+        }
+
         if (pickupClip != null)
         {
             AudioSource.PlayClipAtPoint(pickupClip, transform.position);
@@ -211,11 +217,26 @@ public class WeaponPickup : MonoBehaviour
         }
     }
 
+    public void ResetForSpawn()
+    {
+        hasBeenPickedUp = false;
+        CachePickupComponents();
+        SetPickupVisibleAndPhysical(true);
+        RegisterPickup(this);
+    }
+
     public void DestroyPickupObject()
     {
         SetPickupVisibleAndPhysical(false);
         Debug.Log($"Weapon destroyed: {name}.", this);
         Destroy(gameObject);
+    }
+
+    private bool CanPickupWhenAlreadyOwned()
+    {
+        // Grenades are repeat pickups: collecting them again should consume the
+        // world pickup and restart the spawner without creating duplicate slots.
+        return allowPickupWhenAlreadyOwned || type == WeaponType.Grenade;
     }
 
     private float GetDistanceTo(Vector3 playerPosition)

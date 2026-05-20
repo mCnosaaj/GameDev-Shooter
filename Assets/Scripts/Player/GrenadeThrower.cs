@@ -31,6 +31,7 @@ public class GrenadeThrower : MonoBehaviour
         nextThrowTime = Time.time + throwRate;
         
         GameObject grenade = ObjectPoolManager.Spawn(grenadePrefab, transform.position + transform.forward * 0.5f, transform.rotation);
+        if (grenade == null) return;
         Rigidbody rb = grenade.GetComponent<Rigidbody>();
         if (rb != null)
         {

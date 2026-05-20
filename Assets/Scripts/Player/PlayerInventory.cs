@@ -82,7 +82,7 @@ public class PlayerInventory : MonoBehaviour
 
     private void LateUpdate()
     {
-        KeepEquippedGunVisible();
+        KeepEquippedWeaponVisible();
     }
 
     public bool AddWeapon(WeaponType type, GameObject prefab)
@@ -111,6 +111,22 @@ public class PlayerInventory : MonoBehaviour
         WeaponSlot slot = slots[slotIndex];
         if (slot.isOwned)
         {
+            if (CanRefreshOwnedPickup(type))
+            {
+                slot.type = type;
+                slot.weaponPrefab = resolvedPrefab;
+                if (weaponDefinition != null)
+                {
+                    slot.weaponDefinition = weaponDefinition;
+                }
+
+                slot.activeModel = ResolveOrCreateActiveModel(slot, true);
+                RefreshActionComponents();
+                SwitchToSlot(slotIndex);
+                Debug.Log($"Pickup refreshed existing {type} in slot {slotIndex + 1}; no duplicate slot created.", this);
+                return true;
+            }
+
             Debug.Log($"Pickup ignored: {type} is already owned in slot {slotIndex + 1}.", this);
             return false;
         }
@@ -132,6 +148,13 @@ public class PlayerInventory : MonoBehaviour
         EnsureSlots();
         int slotIndex = GetSlotForType(type);
         return slotIndex >= 0 && slotIndex < slots.Length && slots[slotIndex] != null && slots[slotIndex].isOwned;
+    }
+
+    private bool CanRefreshOwnedPickup(WeaponType type)
+    {
+        // Grenades are collectable again after respawn, but they still reuse the
+        // same inventory slot so the player never gets duplicate grenade entries.
+        return type == WeaponType.Grenade;
     }
 
     public void SwitchToSlot(int index)
@@ -190,7 +213,9 @@ public class PlayerInventory : MonoBehaviour
             }
         }
 
-        Debug.Log($"Equipped weapon: {slot.type} from slot {index + 1}.", this);
+        string activeModelName = slot.activeModel != null ? slot.activeModel.name : "MissingModel";
+        string parentName = slot.activeModel != null && slot.activeModel.transform.parent != null ? slot.activeModel.transform.parent.name : "NoParent";
+        Debug.Log($"Weapon switch -> selected slot {index + 1}, active weapon {slot.type}, model '{activeModelName}', parent '{parentName}'.", this);
     }
 
     private void EnsureSlots()
@@ -253,7 +278,7 @@ public class PlayerInventory : MonoBehaviour
 
             if (slot.activeModel != null)
             {
-                PrepareHeldModel(slot, slot.activeModel);
+                slot.activeModel = PrepareResolvedModel(slot, slot.activeModel, true);
             }
         }
     }
@@ -319,36 +344,80 @@ public class PlayerInventory : MonoBehaviour
 
         if (slot.activeModel != null)
         {
-            PrepareHeldModel(slot, slot.activeModel);
-            return slot.activeModel;
+            return PrepareResolvedModel(slot, slot.activeModel, instantiateIfMissing);
         }
 
         GameObject foundModel = FindActiveModel(slot.type);
         if (foundModel != null)
         {
-            slot.activeModel = foundModel;
-            PrepareHeldModel(slot, foundModel);
-            return foundModel;
+            slot.activeModel = PrepareResolvedModel(slot, foundModel, instantiateIfMissing);
+            return slot.activeModel;
         }
 
         if (!instantiateIfMissing || weaponHolder == null)
         {
+            Debug.LogWarning($"Missing FPS model for {slot.type}: no WeaponHolder or model prefab could be used.", this);
             return null;
         }
 
         GameObject modelPrefab = ResolveFpsModelPrefab(slot);
         if (modelPrefab == null)
         {
+            Debug.LogWarning($"Missing FPS model prefab for {slot.type}. Check the weapon definition and pickup prefab references.", this);
             return null;
         }
 
         GameObject model = Instantiate(modelPrefab, weaponHolder);
         model.name = GetModelSearchName(slot.type);
-        ApplyHeldPose(slot, model.transform);
-        PrepareHeldModel(slot, model);
+        model = PrepareResolvedModel(slot, model, false);
         model.SetActive(false);
         slot.activeModel = model;
         Debug.Log($"Created FPS weapon model for {slot.type}.", model);
+        return model;
+    }
+
+    private GameObject PrepareResolvedModel(WeaponSlot slot, GameObject model, bool addVisibleChildIfMissing)
+    {
+        if (slot == null || model == null)
+        {
+            return model;
+        }
+
+        if (weaponHolder == null)
+        {
+            weaponHolder = FindWeaponHolder();
+        }
+
+        if (weaponHolder != null && model.transform.parent != weaponHolder)
+        {
+            model.transform.SetParent(weaponHolder, false);
+        }
+
+        PrepareHeldModel(slot, model);
+
+        if (!HasRenderableGeometry(model) && addVisibleChildIfMissing)
+        {
+            GameObject modelPrefab = ResolveFpsModelPrefab(slot);
+            if (modelPrefab != null)
+            {
+                GameObject visual = Instantiate(modelPrefab, model.transform);
+                visual.name = $"{slot.type}ViewMesh";
+                visual.transform.localPosition = Vector3.zero;
+                visual.transform.localRotation = Quaternion.identity;
+                visual.transform.localScale = Vector3.one;
+
+                PrepareHeldModel(slot, model);
+                Debug.Log($"Added missing visible FPS mesh for {slot.type} under '{model.name}' from prefab '{modelPrefab.name}'.", this);
+            }
+        }
+
+        if (!HasRenderableGeometry(model))
+        {
+            Debug.LogWarning($"Slot model '{model.name}' for {slot.type} has no MeshRenderer or SkinnedMeshRenderer. The slot will switch, but nothing can be drawn.", model);
+        }
+
+        ApplyHeldPose(slot, model.transform);
+        WarnIfViewModelMayBeInvisible(slot, model);
         return model;
     }
 
@@ -461,6 +530,8 @@ public class PlayerInventory : MonoBehaviour
             return;
         }
 
+        ApplyViewModelLayer(model);
+
         foreach (Collider heldCollider in model.GetComponentsInChildren<Collider>(true))
         {
             heldCollider.enabled = false;
@@ -530,11 +601,30 @@ public class PlayerInventory : MonoBehaviour
     {
         for (int i = 0; i < slots.Length; i++)
         {
-            if (slots[i] != null && slots[i].activeModel != null)
+            WeaponSlot slot = slots[i];
+            if (slot == null)
             {
-                bool isActive = i == currentSlot && slots[i].isOwned;
-                slots[i].activeModel.SetActive(isActive);
-                SetHeldRenderersEnabled(slots[i].activeModel, isActive);
+                continue;
+            }
+
+            bool isActive = i == currentSlot && slot.isOwned;
+            if (isActive && slot.activeModel == null)
+            {
+                slot.activeModel = ResolveOrCreateActiveModel(slot, true);
+            }
+
+            if (slot.activeModel != null)
+            {
+                slot.activeModel.SetActive(isActive);
+                SetHeldRenderersEnabled(slot.activeModel, isActive);
+                if (isActive)
+                {
+                    Debug.Log($"Weapon visibility active -> Slot {i + 1}: {slot.type}, model '{slot.activeModel.name}'.", this);
+                }
+            }
+            else if (isActive)
+            {
+                Debug.LogWarning($"Selected slot {i + 1} ({slot.type}) has no active FPS model. Check missing prefab references.", this);
             }
         }
 
@@ -719,7 +809,7 @@ public class PlayerInventory : MonoBehaviour
         modelTransform.localScale = ResolveFpsScale(slot);
     }
 
-    private void KeepEquippedGunVisible()
+    private void KeepEquippedWeaponVisible()
     {
         if (equipRoutine != null || !IsUsableSlot(currentSlot))
         {
@@ -727,7 +817,17 @@ public class PlayerInventory : MonoBehaviour
         }
 
         WeaponSlot slot = slots[currentSlot];
-        if (slot == null || slot.type != WeaponType.Gun || slot.activeModel == null)
+        if (slot == null)
+        {
+            return;
+        }
+
+        if (slot.activeModel == null)
+        {
+            slot.activeModel = ResolveOrCreateActiveModel(slot, true);
+        }
+
+        if (slot.activeModel == null)
         {
             return;
         }
@@ -735,15 +835,20 @@ public class PlayerInventory : MonoBehaviour
         if (weaponHolder != null && slot.activeModel.transform.parent != weaponHolder)
         {
             slot.activeModel.transform.SetParent(weaponHolder, false);
+            ApplyHeldPose(slot, slot.activeModel.transform);
         }
 
         slot.activeModel.SetActive(true);
-        DisableHeldWeaponShadows(slot.activeModel);
-        ApplyHeldPose(slot, slot.activeModel.transform);
-        ApplyGunFloorLookHide(slot.activeModel, slot.activeModel.transform);
+        SetHeldRenderersEnabled(slot.activeModel, true);
+
+        if (slot.type == WeaponType.Gun)
+        {
+            ApplyHeldPose(slot, slot.activeModel.transform);
+            ApplyGunFloorLookOffset(slot.activeModel, slot.activeModel.transform);
+        }
     }
 
-    private void ApplyGunFloorLookHide(GameObject gunModel, Transform modelTransform)
+    private void ApplyGunFloorLookOffset(GameObject gunModel, Transform modelTransform)
     {
         if (gunModel == null || modelTransform == null)
         {
@@ -752,12 +857,11 @@ public class PlayerInventory : MonoBehaviour
 
         float lookDownAmount = GetLookDownAmount();
         Vector3 normalPosition = ResolveFpsPosition(slots[currentSlot]);
-        Vector3 hiddenPosition = new Vector3(normalPosition.x + 0.16f, -1.5f, 0.22f);
-        modelTransform.localPosition = Vector3.Lerp(normalPosition, hiddenPosition, lookDownAmount);
+        Vector3 loweredPosition = normalPosition + new Vector3(0.08f, -0.38f, -0.16f);
+        modelTransform.localPosition = Vector3.Lerp(normalPosition, loweredPosition, lookDownAmount);
 
         Vector3 normalScale = ResolveFpsScale(slots[currentSlot]);
-        modelTransform.localScale = Vector3.Lerp(normalScale, normalScale * 0.25f, lookDownAmount);
-        SetHeldRenderersEnabled(gunModel, lookDownAmount < 0.45f);
+        modelTransform.localScale = normalScale;
     }
 
     private float GetLookDownAmount()
@@ -801,6 +905,68 @@ public class PlayerInventory : MonoBehaviour
         }
     }
 
+    private bool HasRenderableGeometry(GameObject model)
+    {
+        if (model == null)
+        {
+            return false;
+        }
+
+        foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
+        {
+            if (renderer is MeshRenderer || renderer is SkinnedMeshRenderer)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ApplyViewModelLayer(GameObject model)
+    {
+        if (model == null)
+        {
+            return;
+        }
+
+        int targetLayer = weaponHolder != null ? weaponHolder.gameObject.layer : gameObject.layer;
+        foreach (Transform child in model.GetComponentsInChildren<Transform>(true))
+        {
+            child.gameObject.layer = targetLayer;
+        }
+    }
+
+    private void WarnIfViewModelMayBeInvisible(WeaponSlot slot, GameObject model)
+    {
+        if (slot == null || model == null)
+        {
+            return;
+        }
+
+        if (fpsCameraTransform == null)
+        {
+            fpsCameraTransform = FindFpsCameraTransform();
+        }
+
+        Camera fpsCamera = fpsCameraTransform != null ? fpsCameraTransform.GetComponent<Camera>() : null;
+        if (fpsCamera == null || weaponHolder == null)
+        {
+            return;
+        }
+
+        int holderLayerMask = 1 << weaponHolder.gameObject.layer;
+        if ((fpsCamera.cullingMask & holderLayerMask) == 0)
+        {
+            Debug.LogWarning($"FPS camera does not render the WeaponHolder layer for slot {GetSlotForType(slot.type) + 1} ({slot.type}).", this);
+        }
+
+        if (ResolveFpsPosition(slot).z <= fpsCamera.nearClipPlane)
+        {
+            Debug.LogWarning($"FPS pose for slot {GetSlotForType(slot.type) + 1} ({slot.type}) is too close to the camera near clip plane.", this);
+        }
+    }
+
     private void SetHeldRenderersEnabled(GameObject model, bool enabled)
     {
         if (model == null)
@@ -812,6 +978,11 @@ public class PlayerInventory : MonoBehaviour
         {
             if (renderer != null)
             {
+                if (enabled)
+                {
+                    renderer.gameObject.SetActive(true);
+                }
+
                 renderer.enabled = enabled;
             }
         }

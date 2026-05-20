@@ -20,6 +20,7 @@ public class PlayerHealth : MonoBehaviour
     PlayerShooting playerShooting;
     bool isDead;
     bool damaged;
+    private Coroutine shakeRoutine;
 
 
     void Awake()
@@ -63,7 +64,11 @@ public class PlayerHealth : MonoBehaviour
             //Merubah warna gambar menjadi value dari flashColour
             if (damageImage != null) damageImage.color = flashColour;
             // Shake the health slider
-            if (healthSlider != null) StartCoroutine(ShakeUI(healthSlider.GetComponent<RectTransform>()));
+            if (healthSlider != null)
+            {
+                if (shakeRoutine != null) StopCoroutine(shakeRoutine);
+                shakeRoutine = StartCoroutine(ShakeUI(healthSlider.GetComponent<RectTransform>()));
+            }
         }
         else if (healthPercent <= lowHealthThreshold && currentHealth > 0)
         {
@@ -101,6 +106,7 @@ public class PlayerHealth : MonoBehaviour
             yield return null;
         }
         rt.anchoredPosition = originalPos;
+        shakeRoutine = null;
     }
 
 

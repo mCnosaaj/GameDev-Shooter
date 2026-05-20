@@ -51,6 +51,11 @@ public class EnemyAttack : MonoBehaviour
         }
     }
 
+    void OnEnable()
+    {
+        playerDeadTriggered = false;
+        timer = 0f;
+    }
 
     //Callback jika ada suatu object masuk kedalam trigger
     void OnTriggerEnter(Collider other)
