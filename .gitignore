@@ -3,6 +3,10 @@
 # Get latest from https://github.com/github/gitignore/blob/master/Unity.gitignore
 #
 /[Ll]ibrary/
+/[Ll]ibrary_backup/
+/GeneratedAssets/
+/[Aa]ssets/AI Toolkit/
+/[Aa]ssets/AI Toolkit.meta
 /[Bb]uild/
 /[Tt]emp/
 /[Oo]bj/
