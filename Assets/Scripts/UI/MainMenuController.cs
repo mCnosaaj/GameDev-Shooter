@@ -20,6 +20,9 @@ public class MainMenuController : MonoBehaviour
     [Header("Scene")]
     [SerializeField] private string gameplaySceneName = "Level_01";
     [SerializeField] private string gameplayScenePath = "Assets/Scenes/Level_01.unity";
+    [SerializeField] private bool playIntroStoryCutscene = true;
+    [SerializeField] private string introStorySceneName = "IntroStoryCutscene";
+    [SerializeField] private string introStoryScenePath = "Assets/Scenes/IntroStoryCutscene.unity";
 
     [Header("Fade")]
     [SerializeField] private CanvasGroup canvasGroup;
@@ -213,20 +216,22 @@ public class MainMenuController : MonoBehaviour
         Cursor.lockState = CursorLockMode.Locked;
         Time.timeScale = 1f;
         skipMenuOnNextGameplayScene = true;
+        IntroStoryCutsceneController.SetGameplayTarget(gameplaySceneName, gameplayScenePath);
 
-        if (Application.CanStreamedLevelBeLoaded(gameplaySceneName))
+        if (playIntroStoryCutscene && TryLoadScene(introStorySceneName, introStoryScenePath))
         {
-            SceneManager.LoadScene(gameplaySceneName);
             yield break;
         }
 
-#if UNITY_EDITOR
-        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(gameplayScenePath) != null)
+        if (playIntroStoryCutscene)
         {
-            EditorSceneManager.LoadSceneInPlayMode(gameplayScenePath, new LoadSceneParameters(LoadSceneMode.Single));
+            Debug.LogWarningFormat(this, "Intro story scene '{0}' is missing. Loading gameplay directly.", introStorySceneName);
+        }
+
+        if (TryLoadScene(gameplaySceneName, gameplayScenePath))
+        {
             yield break;
         }
-#endif
 
         Debug.LogErrorFormat(this, "Gameplay scene '{0}' is missing from Build Settings and could not be loaded from '{1}'.", gameplaySceneName, gameplayScenePath);
         skipMenuOnNextGameplayScene = false;
@@ -241,6 +246,25 @@ public class MainMenuController : MonoBehaviour
         isLoading = false;
         SetLoadingVisible(false);
         ShowMenuCursor();
+    }
+
+    private bool TryLoadScene(string sceneName, string scenePath)
+    {
+        if (Application.CanStreamedLevelBeLoaded(sceneName))
+        {
+            SceneManager.LoadScene(sceneName);
+            return true;
+        }
+
+#if UNITY_EDITOR
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath) != null)
+        {
+            EditorSceneManager.LoadSceneInPlayMode(scenePath, new LoadSceneParameters(LoadSceneMode.Single));
+            return true;
+        }
+#endif
+
+        return false;
     }
 
     private IEnumerator FadeCanvas(float from, float to, float duration)
