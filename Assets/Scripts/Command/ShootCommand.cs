@@ -10,6 +10,11 @@
 
     public override void Execute()
     {
+        if (playerShooting == null)
+        {
+            return;
+        }
+
         //Player menembak
         playerShooting.Shoot();
     }

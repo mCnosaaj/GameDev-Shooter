@@ -12,7 +12,7 @@ public class Healing : PowerUp
         player = GameObject.FindGameObjectWithTag("Player");
 
         //Komponen player health
-        playerHealth = player.GetComponent<PlayerHealth>();
+        if (player != null) playerHealth = player.GetComponent<PlayerHealth>();
     }
 
     //Check object masuk kedalam trigger
@@ -20,10 +20,11 @@ public class Healing : PowerUp
     {
         //Set player in range
         float dist = Vector3.Distance(other.transform.position, transform.position);
-        if ((other.tag == "Player") && (dist < 1.5))
+        if ((other.CompareTag("Player")) && (dist < 1.5f) && playerHealth != null)
         {
             playerHealth.Healing();
-            this.gameObject.SetActive(false);
+            if (healingAudio != null && healingAudio.clip != null) AudioSource.PlayClipAtPoint(healingAudio.clip, transform.position);
+            ObjectPoolManager.Release(gameObject);
         }
     }
 }

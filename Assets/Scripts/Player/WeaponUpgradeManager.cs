@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 public class WeaponUpgradeManager : MonoBehaviour
 {
@@ -15,9 +16,17 @@ public class WeaponUpgradeManager : MonoBehaviour
     public int magazineCost = 400;
 
     [Header("UI Buttons")]
-    public UnityEngine.UI.Button dmgButton;
-    public UnityEngine.UI.Button rateButton;
-    public UnityEngine.UI.Button magButton;
+    public Button dmgButton;
+    public Button rateButton;
+    public Button magButton;
+
+    void Start()
+    {
+        RefreshButtonLabels();
+        AddClickProxy(dmgButton, "Damage", damageCost);
+        AddClickProxy(rateButton, "Fire Rate", fireRateCost);
+        AddClickProxy(magButton, "Magazine", magazineCost);
+    }
 
     void Update()
     {
@@ -28,31 +37,87 @@ public class WeaponUpgradeManager : MonoBehaviour
 
     public void UpgradeDamage()
     {
-        if (ScoreManager.score >= damageCost)
+        if (playerShooting != null && ScoreManager.score >= damageCost)
         {
             ScoreManager.score -= damageCost;
             playerShooting.damagePerShot += damageIncrement;
             Debug.Log("Upgraded Damage: " + playerShooting.damagePerShot);
         }
+        else
+        {
+            ShowInsufficientFunds("Damage", damageCost);
+        }
     }
 
     public void UpgradeFireRate()
     {
-        if (ScoreManager.score >= fireRateCost)
+        if (playerShooting != null && ScoreManager.score >= fireRateCost)
         {
             ScoreManager.score -= fireRateCost;
             playerShooting.timeBetweenBullets = Mathf.Max(0.05f, playerShooting.timeBetweenBullets - fireRateDecrement);
             Debug.Log("Upgraded Fire Rate: " + playerShooting.timeBetweenBullets);
         }
+        else
+        {
+            ShowInsufficientFunds("Fire Rate", fireRateCost);
+        }
     }
 
     public void UpgradeMagazine()
     {
-        if (ScoreManager.score >= magazineCost)
+        if (playerShooting != null && ScoreManager.score >= magazineCost)
         {
             ScoreManager.score -= magazineCost;
             playerShooting.magazineSize += magazineIncrement;
             Debug.Log("Upgraded Magazine: " + playerShooting.magazineSize);
         }
+        else
+        {
+            ShowInsufficientFunds("Magazine", magazineCost);
+        }
+    }
+
+    public void ShowInsufficientFunds(string itemName, int cost)
+    {
+        int missing = Mathf.Max(1, cost - ScoreManager.score);
+        GameplayHUDManager.ShowShopMessage($"Need {missing} more score for {itemName}.");
+        Debug.Log($"Shop blocked: {itemName} costs {cost}, current score is {ScoreManager.score}.", this);
+    }
+
+    private void RefreshButtonLabels()
+    {
+        SetButtonLabel(dmgButton, $"DMG\n{damageCost}");
+        SetButtonLabel(rateButton, $"RATE\n{fireRateCost}");
+        SetButtonLabel(magButton, $"MAG\n{magazineCost}");
+    }
+
+    private void SetButtonLabel(Button button, string label)
+    {
+        if (button == null)
+        {
+            return;
+        }
+
+        Text text = button.GetComponentInChildren<Text>(true);
+        if (text != null)
+        {
+            text.text = label;
+        }
+    }
+
+    private void AddClickProxy(Button button, string itemName, int cost)
+    {
+        if (button == null)
+        {
+            return;
+        }
+
+        ShopUpgradeClickProxy proxy = button.GetComponent<ShopUpgradeClickProxy>();
+        if (proxy == null)
+        {
+            proxy = button.gameObject.AddComponent<ShopUpgradeClickProxy>();
+        }
+
+        proxy.Configure(this, button, itemName, cost);
     }
 }

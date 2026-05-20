@@ -1,0 +1,39 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 643a77c083614e5fa22cf3b95302da53, type: 3}
+  m_Name: RifleWeapon
+  m_EditorClassIdentifier: 
+  weaponType: 1
+  weaponPrefab: {fileID: 5890654691347018469, guid: 78d1975444c90be4bbf022b0b1d0e926, type: 3}
+  icon: {fileID: 0}
+  damage: 35
+  secondsBetweenShots: 0.11
+  range: 130
+  magazineSize: 24
+  reloadDuration: 1.8
+  spreadAngle: 0.2
+  recoilPitch: 1.6
+  recoilYaw: 0.45
+  cameraFovKick: 2.5
+  hitMarkerScale: 1.55
+  fpsModelPrefab: {fileID: 0}
+  overrideFpsPose: 1
+  fpsLocalPosition: {x: 0.32, y: -0.25, z: 0.86}
+  fpsLocalEulerAngles: {x: 3, y: -90, z: 0}
+  fpsLocalScale: {x: 1.05, y: 1.05, z: 1.05}
+  equipClip: {fileID: 0}
+  fireClip: {fileID: 0}
+  reloadClip: {fileID: 0}
+  emptyClip: {fileID: 0}
+  hitClip: {fileID: 0}
+  impactEffectPrefab: {fileID: 0}
+  hitMarkerColor: {r: 1, g: 0, b: 0, a: 1}

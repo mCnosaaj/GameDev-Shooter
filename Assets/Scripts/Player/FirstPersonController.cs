@@ -8,12 +8,25 @@ public class FirstPersonController : MonoBehaviour
     public GameObject tpModel; // Third-person model
     public float mouseSensitivity = 100f;
     public Transform playerBody;
+    [SerializeField] private bool startInFirstPerson = true;
+
+    [Header("Input Deadzones")]
+    [SerializeField, Min(0f)] private float mouseLookDeadzone = 0.03f;
+    [SerializeField, Range(0f, 0.95f)] private float movementBobDeadzone = 0.2f;
+    [SerializeField] private bool debugLookInput = false;
+    [SerializeField, Min(0.1f)] private float lookDebugLogInterval = 1f;
+
+    [Header("Movement Feel")]
+    [SerializeField] private float sprintFovBonus = 6f;
+    [SerializeField] private float crouchFovPenalty = 3f;
+    [SerializeField] private float fovSmoothSpeed = 8f;
 
     private float xRotation = 0f;
     private bool isFirstPerson = false;
     private Camera mainCamera;
     private PlayerMovement playerMovement;
     private PlayerShooting playerShooting;
+    private PlayerInventory playerInventory;
     private GameObject fpsToggleButton;
 
     [Header("Sway & Bob")]
@@ -27,13 +40,25 @@ public class FirstPersonController : MonoBehaviour
     private float bobTimer = 0;
 
     private Rigidbody rb;
+    private float lastLookDebugTime = -999f;
+    private Vector2 lastLoggedLookInput = Vector2.positiveInfinity;
+    private float baseFov;
+    private float currentFovKick;
+    private bool isMoving;
+    private bool isSprinting;
+    private bool isCrouching;
 
     void Start()
     {
         mainCamera = Camera.main;
         playerMovement = GetComponent<PlayerMovement>();
-        playerShooting = GetComponentInChildren<PlayerShooting>();
+        playerShooting = GetComponentInChildren<PlayerShooting>(true);
+        playerInventory = GetComponent<PlayerInventory>();
         rb = GetComponent<Rigidbody>();
+        if (playerBody == null)
+        {
+            playerBody = transform;
+        }
         
         if (tpModel == null)
         {
@@ -49,6 +74,7 @@ public class FirstPersonController : MonoBehaviour
 
         if (fpCamera != null)
         {
+            baseFov = fpCamera.fieldOfView;
             fpCamera.gameObject.SetActive(false);
         }
 
@@ -58,6 +84,11 @@ public class FirstPersonController : MonoBehaviour
         
         // Initial crosshair state
         UpdateCrosshairVisibility();
+
+        if (startInFirstPerson)
+        {
+            SetFirstPerson(true);
+        }
     }
 
     void Update()
@@ -76,12 +107,13 @@ public class FirstPersonController : MonoBehaviour
             }
 
             HandleWeaponSwayAndBob();
+            UpdateCameraFeel();
         }
     }
 
     void LateUpdate()
     {
-        if (isFirstPerson && Time.timeScale != 0)
+        if (isFirstPerson && Time.timeScale != 0 && Cursor.lockState == CursorLockMode.Locked)
         {
             HandleMouseLook();
         }
@@ -92,19 +124,19 @@ public class FirstPersonController : MonoBehaviour
         if (fpWeaponModel == null) return;
 
         // Sway
-        float mouseX = -Input.GetAxis("Mouse X") * swayAmount;
-        float mouseY = -Input.GetAxis("Mouse Y") * swayAmount;
+        Vector2 lookInput = ReadFilteredMouseLook();
+        float mouseX = -lookInput.x * swayAmount;
+        float mouseY = -lookInput.y * swayAmount;
         mouseX = Mathf.Clamp(mouseX, -maxSwayAmount, maxSwayAmount);
         mouseY = Mathf.Clamp(mouseY, -maxSwayAmount, maxSwayAmount);
 
         Vector3 finalSwayPos = new Vector3(mouseX, mouseY, 0);
         
         // Bob
-        float horizontal = Input.GetAxis("Horizontal");
-        float vertical = Input.GetAxis("Vertical");
+        Vector2 movementInput = ApplyDeadzone(new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")), movementBobDeadzone);
         Vector3 finalBobPos = Vector3.zero;
 
-        if (Mathf.Abs(horizontal) > 0.1f || Mathf.Abs(vertical) > 0.1f)
+        if (movementInput.sqrMagnitude > 0f)
         {
             bobTimer += Time.deltaTime * bobSpeed;
             finalBobPos.y = Mathf.Sin(bobTimer) * bobAmount;
@@ -121,8 +153,12 @@ public class FirstPersonController : MonoBehaviour
 
     public void ToggleFirstPerson()
     {
-        isFirstPerson = !isFirstPerson;
+        SetFirstPerson(!isFirstPerson);
+    }
 
+    public void SetFirstPerson(bool enabled)
+    {
+        isFirstPerson = enabled;
         AudioListener mainAL = mainCamera != null ? mainCamera.GetComponent<AudioListener>() : null;
         AudioListener fpAL = fpCamera != null ? fpCamera.GetComponent<AudioListener>() : null;
 
@@ -139,6 +175,7 @@ public class FirstPersonController : MonoBehaviour
             if (fpAL != null) fpAL.enabled = true;
 
             if (fpWeaponModel != null) fpWeaponModel.SetActive(true);
+            if (playerInventory != null) playerInventory.RefreshCurrentWeapon();
             if (tpModel != null) tpModel.SetActive(false);
             
             Cursor.lockState = CursorLockMode.Locked;
@@ -172,6 +209,17 @@ public class FirstPersonController : MonoBehaviour
         UpdateCrosshairVisibility();
     }
 
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        UIMaster uiMaster = FindFirstObjectByType<UIMaster>();
+        bool shopOpen = uiMaster != null && uiMaster.IsShopOpen();
+        if (hasFocus && isFirstPerson && Time.timeScale != 0f && !shopOpen)
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+    }
+
     void UpdateCrosshairVisibility()
     {
         if (playerShooting != null && playerShooting.crosshair != null)
@@ -182,31 +230,123 @@ public class FirstPersonController : MonoBehaviour
 
     void HandleMouseLook()
     {
-        // Mouse input is delta-based.
-        float rawMouseX = Input.GetAxis("Mouse X");
-        float rawMouseY = Input.GetAxis("Mouse Y");
+        Vector2 rawLookInput = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
+        Vector2 filteredLookInput = ApplyDeadzone(rawLookInput, mouseLookDeadzone);
+        LogLookInput(rawLookInput, filteredLookInput);
 
-        // Simple deadzone to prevent sensor noise from causing the camera to spin or drift
-        float mouseX = (Mathf.Abs(rawMouseX) > 0.01f) ? rawMouseX * mouseSensitivity * 0.05f : 0f;
-        float mouseY = (Mathf.Abs(rawMouseY) > 0.01f) ? rawMouseY * mouseSensitivity * 0.05f : 0f;
+        float mouseX = filteredLookInput.x * mouseSensitivity * 0.05f;
+        float mouseY = filteredLookInput.y * mouseSensitivity * 0.05f;
 
         if (mouseX != 0 || mouseY != 0)
         {
             xRotation -= mouseY;
             xRotation = Mathf.Clamp(xRotation, -90f, 90f);
 
-            fpCamera.transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+            if (fpCamera != null)
+            {
+                fpCamera.transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+            }
             
             if (rb != null)
             {
                 Quaternion deltaRotation = Quaternion.Euler(0f, mouseX, 0f);
                 rb.MoveRotation(rb.rotation * deltaRotation);
+                rb.angularVelocity = Vector3.zero;
             }
-            else
+            else if (playerBody != null)
             {
                 playerBody.Rotate(Vector3.up * mouseX);
             }
         }
+        else if (rb != null)
+        {
+            rb.angularVelocity = Vector3.zero;
+        }
+    }
+
+    public void SetMovementState(bool moving, bool sprinting, bool crouching)
+    {
+        isMoving = moving;
+        isSprinting = sprinting;
+        isCrouching = crouching;
+    }
+
+    public void AddRecoil(float pitch, float yaw, float fovKick)
+    {
+        xRotation = Mathf.Clamp(xRotation - pitch, -90f, 90f);
+        if (fpCamera != null)
+        {
+            fpCamera.transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+        }
+
+        if (rb != null)
+        {
+            rb.MoveRotation(rb.rotation * Quaternion.Euler(0f, yaw, 0f));
+            rb.angularVelocity = Vector3.zero;
+        }
+        else if (playerBody != null)
+        {
+            playerBody.Rotate(Vector3.up * yaw);
+        }
+
+        currentFovKick = Mathf.Max(currentFovKick, fovKick);
+    }
+
+    private void UpdateCameraFeel()
+    {
+        if (fpCamera == null)
+        {
+            return;
+        }
+
+        float movementFov = 0f;
+        if (isMoving && isSprinting)
+        {
+            movementFov += sprintFovBonus;
+        }
+
+        if (isCrouching)
+        {
+            movementFov -= crouchFovPenalty;
+        }
+
+        currentFovKick = Mathf.Lerp(currentFovKick, 0f, fovSmoothSpeed * Time.deltaTime);
+        float targetFov = baseFov + movementFov + currentFovKick;
+        fpCamera.fieldOfView = Mathf.Lerp(fpCamera.fieldOfView, targetFov, fovSmoothSpeed * Time.deltaTime);
+    }
+
+    private Vector2 ReadFilteredMouseLook()
+    {
+        return ApplyDeadzone(new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")), mouseLookDeadzone);
+    }
+
+    private Vector2 ApplyDeadzone(Vector2 input, float deadzone)
+    {
+        if (input.sqrMagnitude <= deadzone * deadzone)
+        {
+            return Vector2.zero;
+        }
+
+        return input;
+    }
+
+    private void LogLookInput(Vector2 rawLookInput, Vector2 filteredLookInput)
+    {
+        if (!debugLookInput || Time.unscaledTime - lastLookDebugTime < lookDebugLogInterval)
+        {
+            return;
+        }
+
+        bool inputChanged = (filteredLookInput - lastLoggedLookInput).sqrMagnitude > 0.0001f;
+        bool hasInput = filteredLookInput.sqrMagnitude > 0f;
+        if (!inputChanged && !hasInput)
+        {
+            return;
+        }
+
+        lastLookDebugTime = Time.unscaledTime;
+        lastLoggedLookInput = filteredLookInput;
+        Debug.Log($"Look input raw=({rawLookInput.x:F3}, {rawLookInput.y:F3}) filtered=({filteredLookInput.x:F3}, {filteredLookInput.y:F3}) deadzone={mouseLookDeadzone:F3}", this);
     }
 
     public bool IsFirstPerson()

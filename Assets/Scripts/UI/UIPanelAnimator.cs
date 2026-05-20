@@ -15,6 +15,18 @@ public class UIPanelAnimator : MonoBehaviour
         visiblePosition = rectTransform.anchoredPosition;
     }
 
+    public void SetVisiblePosition(Vector2 position, bool showNow)
+    {
+        if (rectTransform == null)
+        {
+            rectTransform = GetComponent<RectTransform>();
+        }
+
+        visiblePosition = position;
+        isVisible = showNow;
+        rectTransform.anchoredPosition = showNow ? visiblePosition : visiblePosition + hiddenPositionOffset;
+    }
+
     public void TogglePanel(bool show)
     {
         if (show == isVisible) return;

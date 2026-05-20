@@ -29,7 +29,7 @@ public class ScoreManager : MonoBehaviour
     {
         if (score != lastScore)
         {
-            text.text = "Score: " + score;
+            if (text != null) text.text = "Score: " + score;
             UpdateProgressBar();
             if (lastScore != -1 && score > lastScore)
             {
@@ -55,6 +55,11 @@ public class ScoreManager : MonoBehaviour
         float duration = 0.2f;
         Vector3 originalScale = Vector3.one;
         Vector3 targetScale = Vector3.one * 1.5f;
+
+        if (rectTransform == null)
+        {
+            yield break;
+        }
 
         // Scale up
         while (elapsed < duration / 2)

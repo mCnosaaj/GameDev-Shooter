@@ -12,7 +12,7 @@ public class SpeedUp : PowerUp
         player = GameObject.FindGameObjectWithTag("Player");
 
         //Komponen player movement
-        playerMovement = player.GetComponent<PlayerMovement>();
+        if (player != null) playerMovement = player.GetComponent<PlayerMovement>();
     }
 
     //Check object masuk kedalam trigger
@@ -20,10 +20,11 @@ public class SpeedUp : PowerUp
     {
         //Set player in range
         float dist = Vector3.Distance(other.transform.position, transform.position);
-        if ((other.tag == "Player") && (dist < 1.5))
+        if ((other.CompareTag("Player")) && (dist < 1.5f) && playerMovement != null)
         {
             playerMovement.SpeedUp();
-            this.gameObject.SetActive(false);
+            if (speedUpAudio != null && speedUpAudio.clip != null) AudioSource.PlayClipAtPoint(speedUpAudio.clip, transform.position);
+            ObjectPoolManager.Release(gameObject);
         }
     }
 }

@@ -86,9 +86,14 @@ public class AbilitySystem : MonoBehaviour
             if (m != null) spawnPos = m.position;
         }
 
-        GameObject grenade = Instantiate(grenadePrefab, spawnPos, transform.rotation);
+        GameObject grenade = ObjectPoolManager.Spawn(grenadePrefab, spawnPos, transform.rotation);
         Rigidbody rb = grenade.GetComponent<Rigidbody>();
-        if (rb) rb.AddForce(transform.forward * 15f, ForceMode.Impulse);
+        if (rb)
+        {
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+            rb.AddForce(transform.forward * 15f, ForceMode.Impulse);
+        }
         StartCoroutine(FlashMuzzle());
     }
 
@@ -96,12 +101,16 @@ public class AbilitySystem : MonoBehaviour
     {
         scareBombTimer = scareBombCooldown;
         if (audioSource && scareBombClip) audioSource.PlayOneShot(scareBombClip);
-        if (scareBombPulseEffect) Instantiate(scareBombPulseEffect, transform.position, Quaternion.identity);
+        if (scareBombPulseEffect)
+        {
+            GameObject pulse = ObjectPoolManager.Spawn(scareBombPulseEffect, transform.position, Quaternion.identity);
+            ObjectPoolManager.ReleaseAfter(pulse, 3f);
+        }
         
         Collider[] hits = Physics.OverlapSphere(transform.position, scareBombRadius);
         foreach (var hit in hits)
         {
-            EnemyMovement em = hit.GetComponent<EnemyMovement>();
+            EnemyMovement em = hit.GetComponentInParent<EnemyMovement>();
             if (em) em.SetState(EnemyMovement.EnemyState.Feared, 6f);
         }
         StartCoroutine(FlashMuzzle());
@@ -125,14 +134,14 @@ public class AbilitySystem : MonoBehaviour
         {
             laserTimer -= Time.deltaTime;
             if (laserTimer <= 0) isOverheated = false;
-            laserLine.enabled = false;
+            if (laserLine != null) laserLine.enabled = false;
             return;
         }
 
         if (Input.GetButton("Fire2")) // Right click for Laser
         {
             overheatProgress += Time.deltaTime;
-            laserLine.enabled = true;
+            if (laserLine != null) laserLine.enabled = true;
             
             laserDamageAccumulator += laserDamage * Time.deltaTime;
             int damageThisFrame = 0;
@@ -163,22 +172,22 @@ public class AbilitySystem : MonoBehaviour
                 direction = fpController.fpCamera.transform.forward;
             }
 
-            laserLine.SetPosition(0, visualOrigin);
+            if (laserLine != null) laserLine.SetPosition(0, visualOrigin);
             
             RaycastHit[] hits = Physics.RaycastAll(rayOrigin, direction, 100f);
             foreach (var hit in hits)
             {
-                EnemyHealth eh = hit.collider.GetComponent<EnemyHealth>();
+                EnemyHealth eh = hit.collider.GetComponentInParent<EnemyHealth>();
                 if (eh)
                 {
                     if (damageThisFrame > 0)
                         eh.TakeDamage(damageThisFrame, hit.point);
                     
-                    EnemyMovement em = hit.collider.GetComponent<EnemyHealth>().GetComponent<EnemyMovement>();
+                    EnemyMovement em = eh.GetComponent<EnemyMovement>();
                     if (em) em.SetState(EnemyMovement.EnemyState.Panicked, 2f);
                 }
             }
-            laserLine.SetPosition(1, rayOrigin + direction * 100f);
+            if (laserLine != null) laserLine.SetPosition(1, rayOrigin + direction * 100f);
 
             if (overheatProgress >= laserOverheatTime)
             {
@@ -189,7 +198,7 @@ public class AbilitySystem : MonoBehaviour
         }
         else
         {
-            laserLine.enabled = false;
+            if (laserLine != null) laserLine.enabled = false;
             overheatProgress = Mathf.Max(0, overheatProgress - Time.deltaTime);
             laserDamageAccumulator = 0;
         }

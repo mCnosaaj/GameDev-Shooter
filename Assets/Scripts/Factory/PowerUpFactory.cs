@@ -7,11 +7,21 @@ public class PowerUpFactory : MonoBehaviour, IFactory
     [SerializeField]
     public GameObject[] powerUp;
     public Transform[] spawnPoints;
+    public bool useObjectPooling = true;
 
     public GameObject FactoryMethod(int tag)
     {
-        int powerUpIdx = Random.Range(0, 2);
-        GameObject powerUpObject = Instantiate(powerUp[powerUpIdx], spawnPoints[tag].position, spawnPoints[tag].rotation);
+        if (powerUp == null || powerUp.Length == 0 || spawnPoints == null || spawnPoints.Length == 0)
+        {
+            return null;
+        }
+
+        int powerUpIdx = Random.Range(0, powerUp.Length);
+        int spawnIndex = Mathf.Clamp(tag, 0, spawnPoints.Length - 1);
+        GameObject powerUpObject = useObjectPooling
+            ? ObjectPoolManager.Spawn(powerUp[powerUpIdx], spawnPoints[spawnIndex].position, spawnPoints[spawnIndex].rotation)
+            : Instantiate(powerUp[powerUpIdx], spawnPoints[spawnIndex].position, spawnPoints[spawnIndex].rotation);
+
         return powerUpObject;
     }
 }

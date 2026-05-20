@@ -187,11 +187,13 @@ MonoBehaviour:
   m_GameObject: {fileID: 9189165480939754074}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
+  m_Script: {fileID: 11500000, guid: e56975f7bcb9450c82bc1b0a26a805d4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WeaponPickup
   type: 1
   prefab: {fileID: 5890654691347018469, guid: 78d1975444c90be4bbf022b0b1d0e926, type: 3}
+  weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb002, type: 2}
+  pickupClip: {fileID: 0}
 --- !u!114 &9088358238435360477
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -201,7 +203,7 @@ MonoBehaviour:
   m_GameObject: {fileID: 9189165480939754074}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 0}
+  m_Script: {fileID: 11500000, guid: 9fc9932130dc4910b42de9f53dc293af, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PickupVisuals
   rotationSpeed: 50

@@ -13,7 +13,18 @@ public class FearGrenade : MonoBehaviour
 
     void Start()
     {
+        ResetGrenade();
+    }
+
+    private void OnEnable()
+    {
+        ResetGrenade();
+    }
+
+    private void ResetGrenade()
+    {
         timer = delay;
+        exploded = false;
     }
 
     void Update()
@@ -29,10 +40,14 @@ public class FearGrenade : MonoBehaviour
     void Explode()
     {
         // Visuals
-        if (explosionEffect) Instantiate(explosionEffect, transform.position, transform.rotation);
+        if (explosionEffect)
+        {
+            GameObject effect = ObjectPoolManager.Spawn(explosionEffect, transform.position, transform.rotation);
+            ObjectPoolManager.ReleaseAfter(effect, 3f);
+        }
         
         // Audio
-        AudioSource.PlayClipAtPoint(explosionSound, transform.position);
+        if (explosionSound != null) AudioSource.PlayClipAtPoint(explosionSound, transform.position);
 
         // Flash/Light (handled by particle or temporary light)
         
@@ -40,13 +55,13 @@ public class FearGrenade : MonoBehaviour
         Collider[] colliders = Physics.OverlapSphere(transform.position, radius);
         foreach (Collider hit in colliders)
         {
-            EnemyMovement em = hit.GetComponent<EnemyMovement>();
+            EnemyMovement em = hit.GetComponentInParent<EnemyMovement>();
             if (em != null)
             {
                 em.SetState(EnemyMovement.EnemyState.Feared, fearDuration);
             }
         }
 
-        Destroy(gameObject, 0.1f);
+        ObjectPoolManager.ReleaseAfter(gameObject, 0.1f);
     }
 }

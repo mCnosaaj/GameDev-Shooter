@@ -5,6 +5,15 @@ public class InputHandler : MonoBehaviour
 {
     public PlayerMovement playerMovement;
     public PlayerShooting playerShooting;
+
+    [Header("Movement Input")]
+    [SerializeField, Range(0f, 0.95f)] private float gamepadMoveDeadzone = 0.2f;
+    [SerializeField] private bool debugMovementInput = false;
+    [SerializeField, Min(0.1f)] private float debugLogInterval = 1f;
+
+    [Header("Combat Input")]
+    [SerializeField] private bool useShootingCommand = false;
+
     private FirstPersonController fpController;
 
     //Queue untuk menyimpan list command
@@ -19,6 +28,8 @@ public class InputHandler : MonoBehaviour
     }
 
     private bool isUndoRequested = false;
+    private float lastDebugLogTime = -999f;
+    private Vector2 lastLoggedInput = Vector2.positiveInfinity;
 
     void Update()
     {
@@ -53,6 +64,11 @@ public class InputHandler : MonoBehaviour
 
         //Menghandle input movement
         Command moveCommand = InputMovementHandling();
+        if (playerMovement != null)
+        {
+            playerMovement.SetMovementModifiers(ReadSprintInput(), ReadCrouchInput());
+        }
+
         if (moveCommand != null)
         {
             commands.Enqueue(moveCommand);
@@ -78,23 +94,72 @@ public class InputHandler : MonoBehaviour
 
     Command InputMovementHandling()
     {
-        float h = 0;
-        float v = 0;
+        Vector2 keyboardInput = ReadKeyboardMovement();
+        Vector2 rawAxisInput = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+        Vector2 gamepadInput = ApplyDeadzone(rawAxisInput, gamepadMoveDeadzone);
+        Vector2 movementInput = keyboardInput.sqrMagnitude > 0f ? keyboardInput : gamepadInput;
 
-        //Check jika movement sesuai dengan key nya
-        if (Input.GetKey(KeyCode.D)) h = 1;
-        else if (Input.GetKey(KeyCode.A)) h = -1;
-        
-        if (Input.GetKey(KeyCode.W)) v = 1;
-        else if (Input.GetKey(KeyCode.S)) v = -1;
+        LogMovementInput(rawAxisInput, movementInput);
 
         // Only create command if there is actual movement
-        if (h != 0 || v != 0)
+        if (movementInput.sqrMagnitude > 0f)
         {
-            return new MoveCommand(playerMovement, h, v);
+            return new MoveCommand(playerMovement, movementInput.x, movementInput.y);
         }
         
         return null;
+    }
+
+    private Vector2 ReadKeyboardMovement()
+    {
+        float h = 0f;
+        float v = 0f;
+
+        if (Input.GetKey(KeyCode.D)) h += 1f;
+        if (Input.GetKey(KeyCode.A)) h -= 1f;
+        if (Input.GetKey(KeyCode.W)) v += 1f;
+        if (Input.GetKey(KeyCode.S)) v -= 1f;
+
+        return Vector2.ClampMagnitude(new Vector2(h, v), 1f);
+    }
+
+    private Vector2 ApplyDeadzone(Vector2 input, float deadzone)
+    {
+        if (input.sqrMagnitude <= deadzone * deadzone)
+        {
+            return Vector2.zero;
+        }
+
+        return Vector2.ClampMagnitude(input, 1f);
+    }
+
+    private void LogMovementInput(Vector2 rawAxisInput, Vector2 filteredInput)
+    {
+        if (!debugMovementInput || Time.unscaledTime - lastDebugLogTime < debugLogInterval)
+        {
+            return;
+        }
+
+        bool inputChanged = (filteredInput - lastLoggedInput).sqrMagnitude > 0.0001f;
+        bool hasInput = filteredInput.sqrMagnitude > 0f;
+        if (!inputChanged && !hasInput)
+        {
+            return;
+        }
+
+        lastDebugLogTime = Time.unscaledTime;
+        lastLoggedInput = filteredInput;
+        Debug.Log($"Movement input raw=({rawAxisInput.x:F3}, {rawAxisInput.y:F3}) filtered=({filteredInput.x:F3}, {filteredInput.y:F3}) deadzone={gamepadMoveDeadzone:F2}", this);
+    }
+
+    private bool ReadSprintInput()
+    {
+        return Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) || Input.GetKey(KeyCode.JoystickButton8);
+    }
+
+    private bool ReadCrouchInput()
+    {
+        return Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.C) || Input.GetKey(KeyCode.JoystickButton9);
     }
 
     Command Undo()
@@ -110,6 +175,11 @@ public class InputHandler : MonoBehaviour
 
     Command InputShootHandling()
     {
+        if (!useShootingCommand)
+        {
+            return null;
+        }
+
         //Jika menembak trigger shoot command
         if (Input.GetButtonDown("Fire1"))
         {

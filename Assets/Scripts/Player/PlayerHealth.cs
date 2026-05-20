@@ -39,6 +39,19 @@ public class PlayerHealth : MonoBehaviour
     public Color lowHealthColor = new Color(1f, 0f, 0f, 0.2f);
     public AudioClip heartbeatClip;
     private float pulseTimer;
+    private AudioSource heartbeatSource;
+
+    private void Start()
+    {
+        if (heartbeatClip != null)
+        {
+            heartbeatSource = gameObject.AddComponent<AudioSource>();
+            heartbeatSource.clip = heartbeatClip;
+            heartbeatSource.loop = true;
+            heartbeatSource.playOnAwake = false;
+            heartbeatSource.volume = 0f;
+        }
+    }
 
     void Update()
     {
@@ -48,7 +61,7 @@ public class PlayerHealth : MonoBehaviour
         if (damaged)
         {
             //Merubah warna gambar menjadi value dari flashColour
-            damageImage.color = flashColour;
+            if (damageImage != null) damageImage.color = flashColour;
             // Shake the health slider
             if (healthSlider != null) StartCoroutine(ShakeUI(healthSlider.GetComponent<RectTransform>()));
         }
@@ -57,14 +70,15 @@ public class PlayerHealth : MonoBehaviour
             // Pulse red tint when health is low
             pulseTimer += Time.deltaTime * 2f;
             float alpha = (Mathf.Sin(pulseTimer * 5f) + 1f) / 2f * 0.15f;
-            damageImage.color = new Color(lowHealthColor.r, lowHealthColor.g, lowHealthColor.b, 0.05f + alpha);
+            if (damageImage != null) damageImage.color = new Color(lowHealthColor.r, lowHealthColor.g, lowHealthColor.b, 0.05f + alpha);
             
-            // Trigger heartbeat sound logic here if needed
+            UpdateHeartbeat(true);
         }
         else
         {
             //Fade out damage image
-            damageImage.color = Color.Lerp(damageImage.color, Color.clear, flashSpeed * Time.deltaTime);
+            if (damageImage != null) damageImage.color = Color.Lerp(damageImage.color, Color.clear, flashSpeed * Time.deltaTime);
+            UpdateHeartbeat(false);
         }
 
         //Set damage to false
@@ -99,10 +113,10 @@ public class PlayerHealth : MonoBehaviour
         currentHealth -= amount;
 
         //Merubah tampilan dari health slider
-        healthSlider.value = currentHealth;
+        if (healthSlider != null) healthSlider.value = currentHealth;
 
         //Memainkan suara ketika terkena damage
-        playerAudio.Play();
+        if (playerAudio != null) playerAudio.Play();
 
         //Memanggil method Death() jika darahnya kurang dari sama dengan 10 dan belu mati
         if (currentHealth <= 0 && !isDead)
@@ -116,9 +130,9 @@ public class PlayerHealth : MonoBehaviour
     {
         //mengurangi health
         int newHealth = currentHealth + 40;
-        if (newHealth >= 100)
+        if (newHealth >= startingHealth)
         {
-            currentHealth = 100;
+            currentHealth = startingHealth;
         }
         else
         {
@@ -126,7 +140,7 @@ public class PlayerHealth : MonoBehaviour
         }
 
         //Merubah tampilan dari health slider
-        healthSlider.value = currentHealth;
+        if (healthSlider != null) healthSlider.value = currentHealth;
     }
 
 
@@ -134,19 +148,41 @@ public class PlayerHealth : MonoBehaviour
     {
         isDead = true;
 
-        playerShooting.DisableEffects ();
+        if (playerShooting != null) playerShooting.DisableEffects ();
 
         //mentrigger animasi Die
-        anim.SetTrigger("Die");
+        if (anim != null) anim.SetTrigger("Die");
 
         //Memainkan suara ketika mati
-        playerAudio.clip = deathClip;
-        playerAudio.Play();
+        if (playerAudio != null)
+        {
+            playerAudio.clip = deathClip;
+            playerAudio.Play();
+        }
 
         //mematikan script player movement
-        playerMovement.enabled = false;
+        if (playerMovement != null) playerMovement.enabled = false;
 
-        playerShooting.enabled = false;
+        if (playerShooting != null) playerShooting.enabled = false;
+    }
+
+    private void UpdateHeartbeat(bool shouldPlay)
+    {
+        if (heartbeatSource == null)
+        {
+            return;
+        }
+
+        if (shouldPlay && !heartbeatSource.isPlaying)
+        {
+            heartbeatSource.Play();
+        }
+
+        heartbeatSource.volume = Mathf.Lerp(heartbeatSource.volume, shouldPlay ? 0.45f : 0f, Time.deltaTime * 5f);
+        if (!shouldPlay && heartbeatSource.volume < 0.02f && heartbeatSource.isPlaying)
+        {
+            heartbeatSource.Stop();
+        }
     }
 
     public void RestartLevel()

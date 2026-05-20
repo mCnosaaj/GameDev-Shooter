@@ -8,6 +8,7 @@ public static class MainMenuRuntimeBootstrap
 {
     private const string GameplaySceneName = "Level_01";
     private const string GameplayScenePath = "Assets/Scenes/Level_01.unity";
+    private const string MenuBackgroundResourcePath = "UI/kill_the_monster_menu_background";
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Subscribe()
@@ -73,7 +74,19 @@ public static class MainMenuRuntimeBootstrap
         RectTransform background = CreateRect("DarkHorrorBackground", canvasRect);
         Stretch(background);
         Image backgroundImage = background.gameObject.AddComponent<Image>();
-        backgroundImage.color = new Color(0.01f, 0.008f, 0.01f, 0.96f);
+        Sprite menuBackground = Resources.Load<Sprite>(MenuBackgroundResourcePath);
+        if (menuBackground != null)
+        {
+            backgroundImage.sprite = menuBackground;
+            backgroundImage.color = Color.white;
+            backgroundImage.preserveAspect = false;
+        }
+        else
+        {
+            backgroundImage.color = new Color(0.01f, 0.008f, 0.01f, 0.96f);
+        }
+
+        backgroundImage.raycastTarget = false;
 
         Image topGlow = CreateImage("RedTitleGlow", background, new Color(0.55f, 0f, 0f, 0.28f), new Vector2(1180f, 260f), new Vector2(0f, 250f));
         Image lowerGlow = CreateImage("LowerRedFog", background, new Color(0.35f, 0f, 0f, 0.22f), new Vector2(960f, 300f), new Vector2(-340f, -350f));

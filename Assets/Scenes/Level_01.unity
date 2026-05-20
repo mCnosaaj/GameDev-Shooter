@@ -504,13 +504,14 @@ MonoBehaviour:
   m_GameObject: {fileID: 338478401}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 848660824}
+  m_Script: {fileID: 11500000, guid: 42aa801b7a144e15a9b3393b6d7ca9a6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WeaponSpawner
   weaponPickupPrefab: {fileID: 9189165480939754074, guid: 78198cee0053f1c41a212bde8d1fa973,
     type: 3}
   weaponModelPrefab: {fileID: 5890654691347018469, guid: 78d1975444c90be4bbf022b0b1d0e926,
     type: 3}
+  weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb002, type: 2}
   type: 1
   respawnTime: 20
 --- !u!1 &386682103
@@ -1188,23 +1189,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::KnifeSwing
   damage: 50
   range: 2
+  hitRadius: 0.35
   swingRate: 0.5
   animator: {fileID: 0}
---- !u!115 &725024147
-MonoScript:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  serializedVersion: 7
-  m_DefaultReferences: {}
-  m_Icon: {fileID: 0}
-  m_Type: 0
-  m_ExecutionOrder: 0
-  m_ClassName: PlayerInventory
-  m_Namespace: 
-  m_AssemblyName: Assembly-CSharp
+  swingClip: {fileID: 0}
+  visibleLocalPosition: {x: 0.35, y: -0.22, z: 0.72}
+  visibleLocalEulerAngles: {x: 8, y: -25, z: 6}
+  visibleLocalScale: {x: 1.35, y: 1.35, z: 1.35}
 --- !u!1001 &730857654
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1555,21 +1546,6 @@ LineRenderer:
   m_UseWorldSpace: 1
   m_Loop: 0
   m_ApplyActiveColorSpace: 1
---- !u!115 &848660824
-MonoScript:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  serializedVersion: 7
-  m_DefaultReferences: {}
-  m_Icon: {fileID: 0}
-  m_Type: 0
-  m_ExecutionOrder: 0
-  m_ClassName: WeaponSpawner
-  m_Namespace: 
-  m_AssemblyName: Assembly-CSharp
 --- !u!1 &863582172
 GameObject:
   m_ObjectHideFlags: 0
@@ -2138,13 +2114,14 @@ MonoBehaviour:
   m_GameObject: {fileID: 1050761043}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 848660824}
+  m_Script: {fileID: 11500000, guid: 42aa801b7a144e15a9b3393b6d7ca9a6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WeaponSpawner
   weaponPickupPrefab: {fileID: 178334366192994524, guid: a08d00f52d9fd9b408c810febd8b395a,
     type: 3}
   weaponModelPrefab: {fileID: 8545960255298815443, guid: 9985248da094ad44a9b3d99951d84b9e,
     type: 3}
+  weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb003, type: 2}
   type: 2
   respawnTime: 20
 --- !u!1 &1055253917
@@ -3535,13 +3512,14 @@ MonoBehaviour:
   m_GameObject: {fileID: 1630426717}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 848660824}
+  m_Script: {fileID: 11500000, guid: 42aa801b7a144e15a9b3393b6d7ca9a6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WeaponSpawner
   weaponPickupPrefab: {fileID: 976932719666851116, guid: 0bf7564be1beb0540bc62c9da28f7f9c,
     type: 3}
   weaponModelPrefab: {fileID: 3099491224636920098, guid: 33042fe193d5e104e8ff96cdc78fe90a,
     type: 3}
+  weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb001, type: 2}
   type: 0
   respawnTime: 20
 --- !u!1 &1666490008
@@ -4319,6 +4297,10 @@ PrefabInstance:
       propertyPath: m_Controller
       value: 
       objectReference: {fileID: 9100000, guid: 7a844bc3c6b080f479395e3a87f91d41, type: 2}
+    - target: {fileID: 11400002, guid: f1d84cc28597f5641a3d9cbc4df7e306, type: 3}
+      propertyPath: m_Enabled
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects:
@@ -9914,28 +9896,33 @@ MonoBehaviour:
   m_GameObject: {fileID: 1864596030}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 725024147}
+  m_Script: {fileID: 11500000, guid: 7b091ee561a24e5eb1bc8858b7e33e24, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerInventory
   slots:
   - type: 0
     weaponPrefab: {fileID: 3099491224636920098, guid: 33042fe193d5e104e8ff96cdc78fe90a,
       type: 3}
+    weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb001, type: 2}
     activeModel: {fileID: 742116174}
   - type: 1
     weaponPrefab: {fileID: 5890654691347018469, guid: 78d1975444c90be4bbf022b0b1d0e926,
       type: 3}
+    weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb002, type: 2}
     activeModel: {fileID: 1511028896}
   - type: 2
     weaponPrefab: {fileID: 8545960255298815443, guid: 9985248da094ad44a9b3d99951d84b9e,
       type: 3}
+    weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb003, type: 2}
     activeModel: {fileID: 2138037353}
   - type: 3
     weaponPrefab: {fileID: 4299897147168884460, guid: 4a67d81c79486064790ead796152c248,
       type: 3}
+    weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb004, type: 2}
     activeModel: {fileID: 716955705}
   - type: 0
     weaponPrefab: {fileID: 0}
+    weaponDefinition: {fileID: 0}
     activeModel: {fileID: 0}
   currentSlot: 0
 --- !u!1 &1870187563
@@ -10058,13 +10045,14 @@ MonoBehaviour:
   m_GameObject: {fileID: 1895866111}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 848660824}
+  m_Script: {fileID: 11500000, guid: 42aa801b7a144e15a9b3393b6d7ca9a6, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::WeaponSpawner
   weaponPickupPrefab: {fileID: 5598622006648375875, guid: caa5eaaa5c41a7b4f88645a025d9f5c6,
     type: 3}
   weaponModelPrefab: {fileID: 4299897147168884460, guid: 4a67d81c79486064790ead796152c248,
     type: 3}
+  weaponDefinition: {fileID: 11400000, guid: 8f4b2c37a8f848ce9a2c18c9d91bb004, type: 2}
   type: 3
   respawnTime: 20
 --- !u!1 &1896190098
@@ -10666,6 +10654,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   playerHealth: {fileID: 1864596038}
   spawnTime: 3
+  useWaveDirector: 0
+  startingEnemiesPerWave: 4
+  enemiesAddedPerWave: 2
+  maxAliveEnemies: 10
+  waveRestTime: 5
+  healthMultiplierPerWave: 0.12
+  scoreMultiplierPerWave: 0.1
   factory: {fileID: 2104151172}
 --- !u!114 &2104151172
 MonoBehaviour:
@@ -10687,6 +10682,9 @@ MonoBehaviour:
   - {fileID: 2021703396}
   - {fileID: 1842008352}
   - {fileID: 1077477626}
+  useObjectPooling: 1
+  randomizeSpawnPoint: 1
+  navMeshSampleRadius: 4
 --- !u!4 &2104151174
 Transform:
   m_ObjectHideFlags: 0

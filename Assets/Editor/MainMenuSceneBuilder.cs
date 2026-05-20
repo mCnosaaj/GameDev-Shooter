@@ -14,6 +14,7 @@ public static class MainMenuSceneBuilder
     private const string MainMenuScenePath = "Assets/Scenes/MainMenu.unity";
     private const string GameplayScenePath = "Assets/Scenes/Level_01.unity";
     private const string GeneratedSpriteFolder = "Assets/Sprites/UI";
+    private const string MenuBackgroundSpritePath = "Assets/Sprites/UI/kill_the_monster_menu_background.png";
     private static bool buildInBackground;
 
     [MenuItem("Tools/Kill the Monster/Create Main Menu Scene")]
@@ -40,6 +41,7 @@ public static class MainMenuSceneBuilder
 
         Sprite glowSprite = CreateRadialSprite("menu_radial_glow.png", false);
         Sprite vignetteSprite = CreateRadialSprite("menu_vignette.png", true);
+        Sprite menuBackgroundSprite = LoadMenuBackgroundSprite();
 
         Scene previousActiveScene = SceneManager.GetActiveScene();
         Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, buildInBackground ? NewSceneMode.Additive : NewSceneMode.Single);
@@ -56,7 +58,8 @@ public static class MainMenuSceneBuilder
         RectTransform backgroundRoot = CreateRect("HorrorBackground", canvasRect);
         Stretch(backgroundRoot);
 
-        Image baseBackground = AddImage(backgroundRoot, "PitchBlack", null, new Color(0.015f, 0.012f, 0.014f, 1f));
+        Image baseBackground = AddImage(backgroundRoot, "CinematicBedroomBackground", menuBackgroundSprite, menuBackgroundSprite != null ? Color.white : new Color(0.015f, 0.012f, 0.014f, 1f));
+        baseBackground.preserveAspect = false;
         baseBackground.raycastTarget = false;
 
         Image titleGlow = CreateSpriteLayer("TitleRedGlow", backgroundRoot, glowSprite, new Color(0.9f, 0f, 0f, 0.32f), new Vector2(1180f, 520f), new Vector2(0f, 215f));
@@ -203,6 +206,7 @@ public static class MainMenuSceneBuilder
             if (!EditorApplication.isPlayingOrWillChangePlaymode)
             {
                 EnsureMenuReadyForPlay(false);
+                EnsureOpenMainMenuBackground();
             }
         };
     }
@@ -248,6 +252,69 @@ public static class MainMenuSceneBuilder
         }
     }
 
+    private static void EnsureOpenMainMenuBackground()
+    {
+        Scene activeScene = SceneManager.GetActiveScene();
+        if (activeScene.path != MainMenuScenePath)
+        {
+            return;
+        }
+
+        Sprite menuBackgroundSprite = LoadMenuBackgroundSprite();
+        if (menuBackgroundSprite == null)
+        {
+            return;
+        }
+
+        GameObject canvasObject = GameObject.Find("MainMenuCanvas");
+        if (canvasObject == null)
+        {
+            return;
+        }
+
+        CanvasGroup canvasGroup = canvasObject.GetComponent<CanvasGroup>();
+        if (canvasGroup != null && canvasGroup.alpha < 1f)
+        {
+            Undo.RecordObject(canvasGroup, "Show Main Menu Canvas");
+            canvasGroup.alpha = 1f;
+            EditorUtility.SetDirty(canvasGroup);
+        }
+
+        Transform backgroundRoot = canvasObject.transform.Find("HorrorBackground");
+        if (backgroundRoot == null)
+        {
+            return;
+        }
+
+        Transform backgroundLayer = backgroundRoot.Find("CinematicBedroomBackground");
+        if (backgroundLayer == null)
+        {
+            backgroundLayer = backgroundRoot.Find("PitchBlack");
+        }
+
+        if (backgroundLayer == null)
+        {
+            return;
+        }
+
+        Image image = backgroundLayer.GetComponent<Image>();
+        if (image == null)
+        {
+            return;
+        }
+
+        Undo.RecordObject(backgroundLayer.gameObject, "Assign Main Menu Background");
+        Undo.RecordObject(image, "Assign Main Menu Background");
+        backgroundLayer.name = "CinematicBedroomBackground";
+        image.sprite = menuBackgroundSprite;
+        image.color = Color.white;
+        image.preserveAspect = false;
+        image.raycastTarget = false;
+        EditorUtility.SetDirty(backgroundLayer.gameObject);
+        EditorUtility.SetDirty(image);
+        EditorSceneManager.MarkSceneDirty(activeScene);
+    }
+
     private static void CreateMainMenuSceneInBackground()
     {
         bool wasBuildingInBackground = buildInBackground;
@@ -279,7 +346,7 @@ public static class MainMenuSceneBuilder
         scaler.matchWidthOrHeight = 0.5f;
 
         canvasGroup = canvasObject.GetComponent<CanvasGroup>();
-        canvasGroup.alpha = 0f;
+        canvasGroup.alpha = 1f;
         controller = canvasObject.GetComponent<MainMenuController>();
         backgroundAnimator = canvasObject.GetComponent<HorrorMenuBackground>();
 
@@ -467,6 +534,32 @@ public static class MainMenuSceneBuilder
         image.raycastTarget = false;
 
         return image;
+    }
+
+    private static Sprite LoadMenuBackgroundSprite()
+    {
+        if (!File.Exists(MenuBackgroundSpritePath))
+        {
+            Debug.LogWarningFormat("Main menu background image not found: {0}", MenuBackgroundSpritePath);
+            return null;
+        }
+
+        AssetDatabase.ImportAsset(MenuBackgroundSpritePath);
+
+        TextureImporter importer = AssetImporter.GetAtPath(MenuBackgroundSpritePath) as TextureImporter;
+        if (importer != null)
+        {
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.mipmapEnabled = false;
+            importer.alphaIsTransparency = false;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.maxTextureSize = 2048;
+            importer.SaveAndReimport();
+        }
+
+        return AssetDatabase.LoadAssetAtPath<Sprite>(MenuBackgroundSpritePath);
     }
 
     private static void CreateScratchLine(Transform parent, string name, Vector2 anchoredPosition, float width, float height, float rotation, float alpha)

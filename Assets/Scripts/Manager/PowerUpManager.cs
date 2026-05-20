@@ -25,7 +25,12 @@ public class PowerUpManager : MonoBehaviour
     void Spawn()
     {
         //Jika player telah mati maka tidak membuat enemy baru
-        if (playerHealth.currentHealth <= 0f)
+        if (playerHealth == null || playerHealth.currentHealth <= 0f)
+        {
+            return;
+        }
+
+        if (Factory == null)
         {
             return;
         }
