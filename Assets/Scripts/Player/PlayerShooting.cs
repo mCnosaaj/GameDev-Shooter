@@ -52,6 +52,8 @@ public class PlayerShooting : MonoBehaviour
     private int shootableMask;
     private ParticleSystem gunParticles;
     private ParticleSystem muzzleSmokeParticles;
+    private ParticleSystem configuredMuzzleFlashParticles;
+    private ParticleSystem configuredMuzzleSmokeParticles;
     private LineRenderer gunLine;
     private AudioSource gunAudio;
     private Light gunLight;
@@ -476,6 +478,13 @@ public class PlayerShooting : MonoBehaviour
             return;
         }
 
+        if (configuredMuzzleFlashParticles == particles)
+        {
+            return;
+        }
+
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
         ParticleSystem.MainModule main = particles.main;
         main.duration = 0.08f;
         main.startLifetime = 0.055f;
@@ -493,6 +502,7 @@ public class PlayerShooting : MonoBehaviour
         shape.shapeType = ParticleSystemShapeType.Cone;
         shape.angle = 10f;
         shape.radius = 0.018f;
+        configuredMuzzleFlashParticles = particles;
     }
 
     private void EnsureMuzzleSmokeParticles()
@@ -548,6 +558,13 @@ public class PlayerShooting : MonoBehaviour
             return;
         }
 
+        if (configuredMuzzleSmokeParticles == particles)
+        {
+            return;
+        }
+
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
         ParticleSystem.MainModule main = particles.main;
         main.duration = 0.16f;
         main.startLifetime = 0.18f;
@@ -565,6 +582,7 @@ public class PlayerShooting : MonoBehaviour
         shape.shapeType = ParticleSystemShapeType.Cone;
         shape.angle = 18f;
         shape.radius = 0.018f;
+        configuredMuzzleSmokeParticles = particles;
     }
 
     private void ConfigureShotTracer()
