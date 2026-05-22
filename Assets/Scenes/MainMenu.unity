@@ -271,6 +271,10 @@ MonoBehaviour:
   hoverTextColor: {r: 1, g: 0.2, b: 0.18, a: 1}
   normalBackgroundColor: {r: 0.08, g: 0.07, b: 0.07, a: 0.82}
   hoverBackgroundColor: {r: 0.22, g: 0.02, b: 0.02, a: 0.95}
+  hoverClip: {fileID: 0}
+  clickClip: {fileID: 0}
+  hoverVolume: 0.72
+  clickVolume: 0.9
 --- !u!114 &26749863
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -309,8 +313,8 @@ RectTransform:
   - {fileID: 1237184865}
   m_Father: {fileID: 1622153410}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 380, y: 72}
   m_Pivot: {x: 0.5, y: 0.5}
@@ -457,7 +461,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4289247441
   m_fontColor: {r: 0.82, g: 0.72, b: 0.66, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -470,7 +474,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -588,6 +592,10 @@ MonoBehaviour:
   hoverTextColor: {r: 1, g: 0.2, b: 0.18, a: 1}
   normalBackgroundColor: {r: 0.08, g: 0.07, b: 0.07, a: 0.82}
   hoverBackgroundColor: {r: 0.22, g: 0.02, b: 0.02, a: 0.95}
+  hoverClip: {fileID: 0}
+  clickClip: {fileID: 0}
+  hoverVolume: 0.72
+  clickVolume: 0.9
 --- !u!114 &483251932
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -721,8 +729,8 @@ RectTransform:
   - {fileID: 1086652075}
   m_Father: {fileID: 1622153410}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 380, y: 72}
   m_Pivot: {x: 0.5, y: 0.5}
@@ -745,6 +753,10 @@ MonoBehaviour:
   hoverTextColor: {r: 1, g: 0.2, b: 0.18, a: 1}
   normalBackgroundColor: {r: 0.08, g: 0.07, b: 0.07, a: 0.82}
   hoverBackgroundColor: {r: 0.22, g: 0.02, b: 0.02, a: 0.95}
+  hoverClip: {fileID: 0}
+  clickClip: {fileID: 0}
+  hoverVolume: 0.72
+  clickVolume: 0.9
 --- !u!114 &644941492
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1306,9 +1318,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::MainMenuController
   gameplaySceneName: Level_01
   gameplayScenePath: Assets/Scenes/Level_01.unity
+  playIntroStoryCutscene: 1
+  introStorySceneName: IntroStoryCutscene
+  introStoryScenePath: Assets/Scenes/IntroStoryCutscene.unity
   canvasGroup: {fileID: 814201220}
   fadeInDuration: 1.2
   playFadeOutDuration: 0.35
+  loadingScreenHoldDuration: 0.75
   fadeCurve:
     serializedVersion: 2
     m_Curve:
@@ -1335,6 +1351,9 @@ MonoBehaviour:
     m_RotationOrder: 4
   mainPanel: {fileID: 112801}
   optionsPanel: {fileID: 778790739}
+  loadingPanel: {fileID: 0}
+  loadingStatusText: {fileID: 0}
+  loadingProgressFill: {fileID: 0}
   playButton: {fileID: 644941495}
   optionsButton: {fileID: 1387229564}
   quitButton: {fileID: 26749860}
@@ -1414,7 +1433,7 @@ Canvas:
   m_OverridePixelPerfect: 0
   m_SortingBucketNormalizedSize: 0
   m_VertexColorAlwaysGammaSpace: 0
-  m_AdditionalShaderChannelsFlag: 0
+  m_AdditionalShaderChannelsFlag: 25
   m_UpdateRectTransformForStandalone: 0
   m_SortingLayerID: 0
   m_SortingOrder: 10
@@ -1694,7 +1713,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4289906651
   m_fontColor: {r: 0.86, g: 0.78, b: 0.7, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -1707,12 +1726,12 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 112
+  m_fontSize: 108.65
   m_fontSizeBase: 112
   m_fontWeight: 400
   m_enableAutoSizing: 1
@@ -1906,7 +1925,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4289247441
   m_fontColor: {r: 0.82, g: 0.72, b: 0.66, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -1919,7 +1938,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -2480,7 +2499,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4289247441
   m_fontColor: {r: 0.82, g: 0.72, b: 0.66, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -2493,7 +2512,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -2724,8 +2743,8 @@ RectTransform:
   - {fileID: 313169332}
   m_Father: {fileID: 1622153410}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 380, y: 72}
   m_Pivot: {x: 0.5, y: 0.5}
@@ -2748,6 +2767,10 @@ MonoBehaviour:
   hoverTextColor: {r: 1, g: 0.2, b: 0.18, a: 1}
   normalBackgroundColor: {r: 0.08, g: 0.07, b: 0.07, a: 0.82}
   hoverBackgroundColor: {r: 0.22, g: 0.02, b: 0.02, a: 0.95}
+  hoverClip: {fileID: 0}
+  clickClip: {fileID: 0}
+  hoverVolume: 0.72
+  clickVolume: 0.9
 --- !u!114 &1387229561
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3327,7 +3350,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4285232542
   m_fontColor: {r: 0.62, g: 0.46, b: 0.42, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -3340,7 +3363,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2

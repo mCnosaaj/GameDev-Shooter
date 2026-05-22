@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.AI;
 
 public class EnemyHealth : MonoBehaviour
 {
@@ -23,6 +24,7 @@ public class EnemyHealth : MonoBehaviour
     bool isDead;
     bool isSinking;
     Coroutine cleanupRoutine;
+    private EnemyManager waveManager;
     private int baseStartingHealth;
     private int baseScoreValue;
 
@@ -100,12 +102,18 @@ public class EnemyHealth : MonoBehaviour
         scoreValue = Mathf.Max(1, Mathf.RoundToInt(baseScoreValue * Mathf.Max(0.1f, scoreMultiplier)));
     }
 
+    public void SetWaveManager(EnemyManager manager)
+    {
+        waveManager = manager;
+    }
+
 
     void Death()
     {
         //set isdead
         isDead = true;
         isSinking = false;
+        NotifyWaveManagerKilled();
 
         //SetCapcollider ke trigger
         if (capsuleCollider != null) capsuleCollider.isTrigger = true;
@@ -151,6 +159,14 @@ public class EnemyHealth : MonoBehaviour
         ObjectPoolManager.ReleaseAfter(gameObject, 2f);
     }
 
+    private void NotifyWaveManagerKilled()
+    {
+        if (waveManager != null)
+        {
+            waveManager.OnEnemyKilled(this);
+        }
+    }
+
     private IEnumerator AutoCleanupAfterDeath()
     {
         yield return new WaitForSeconds(deathCleanupDelay);
@@ -169,6 +185,7 @@ public class EnemyHealth : MonoBehaviour
         GameObject burst = new GameObject("EnemyDeathBurst");
         burst.transform.position = transform.position + Vector3.up * 0.55f;
         ParticleSystem particles = burst.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         ParticleSystem.MainModule main = particles.main;
         main.duration = 0.45f;
         main.startLifetime = 0.35f;
@@ -193,19 +210,56 @@ public class EnemyHealth : MonoBehaviour
         isDead = false;
         isSinking = false;
         cleanupRoutine = null;
+        waveManager = null;
         startingHealth = Mathf.Max(1, Mathf.RoundToInt(baseStartingHealth * Mathf.Max(0.1f, eliteHealthMultiplier)));
         scoreValue = baseScoreValue;
         currentHealth = startingHealth;
 
+        if (anim != null)
+        {
+            anim.ResetTrigger("Dead");
+            anim.ResetTrigger("PlayerDead");
+            anim.Rebind();
+            anim.Update(0f);
+        }
+
+        foreach (Renderer enemyRenderer in GetComponentsInChildren<Renderer>(true))
+        {
+            enemyRenderer.enabled = true;
+        }
+
+        foreach (Collider enemyCollider in GetComponentsInChildren<Collider>(true))
+        {
+            enemyCollider.enabled = true;
+        }
+
         if (capsuleCollider != null)
         {
+            capsuleCollider.enabled = true;
             capsuleCollider.isTrigger = false;
         }
 
         Rigidbody enemyRigidbody = GetComponent<Rigidbody>();
         if (enemyRigidbody != null)
         {
+            enemyRigidbody.linearVelocity = Vector3.zero;
+            enemyRigidbody.angularVelocity = Vector3.zero;
             enemyRigidbody.isKinematic = false;
+        }
+
+        NavMeshAgent navMeshAgent = GetComponent<NavMeshAgent>();
+        if (navMeshAgent != null)
+        {
+            if (!navMeshAgent.enabled && NavMesh.SamplePosition(transform.position, out NavMeshHit navHit, 2f, NavMesh.AllAreas))
+            {
+                navMeshAgent.enabled = true;
+            }
+
+            if (navMeshAgent.enabled && navMeshAgent.isOnNavMesh)
+            {
+                navMeshAgent.isStopped = false;
+                navMeshAgent.ResetPath();
+            }
         }
     }
 }

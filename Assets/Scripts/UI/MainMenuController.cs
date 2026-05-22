@@ -15,6 +15,8 @@ public class MainMenuController : MonoBehaviour
 {
     private const string DefaultAmbientClipPath = "Audio/UI/KillTheMonster_Menu_AmbienceLoop";
     private const string LoadingPanelName = "LoadingPanel";
+    private const string LoadingIntroMessage = "PREPARING THE LAST STAND...";
+    private const string LoadingGameMessage = "ENTERING THE ARENA...";
     private static bool skipMenuOnNextGameplayScene;
 
     [Header("Scene")]
@@ -199,6 +201,9 @@ public class MainMenuController : MonoBehaviour
     {
         isLoading = true;
         SetLoadingVisible(true);
+        SceneTransitionOverlay.Show(
+            playIntroStoryCutscene ? LoadingIntroMessage : LoadingGameMessage,
+            playIntroStoryCutscene ? introStorySceneName : string.Empty);
 
         if (loadingScreenHoldDuration > 0f)
         {
@@ -218,8 +223,9 @@ public class MainMenuController : MonoBehaviour
         skipMenuOnNextGameplayScene = true;
         IntroStoryCutsceneController.SetGameplayTarget(gameplaySceneName, gameplayScenePath);
 
-        if (playIntroStoryCutscene && TryLoadScene(introStorySceneName, introStoryScenePath))
+        if (playIntroStoryCutscene && CanLoadScene(introStorySceneName, introStoryScenePath))
         {
+            yield return LoadSceneAsyncRoutine(introStorySceneName, introStoryScenePath, LoadingIntroMessage);
             yield break;
         }
 
@@ -228,8 +234,10 @@ public class MainMenuController : MonoBehaviour
             Debug.LogWarningFormat(this, "Intro story scene '{0}' is missing. Loading gameplay directly.", introStorySceneName);
         }
 
-        if (TryLoadScene(gameplaySceneName, gameplayScenePath))
+        SceneTransitionOverlay.Show(LoadingGameMessage);
+        if (CanLoadScene(gameplaySceneName, gameplayScenePath))
         {
+            yield return LoadSceneAsyncRoutine(gameplaySceneName, gameplayScenePath, LoadingGameMessage);
             yield break;
         }
 
@@ -245,26 +253,81 @@ public class MainMenuController : MonoBehaviour
 
         isLoading = false;
         SetLoadingVisible(false);
+        yield return SceneTransitionOverlay.FadeOutAndDestroy(0.15f);
         ShowMenuCursor();
     }
 
-    private bool TryLoadScene(string sceneName, string scenePath)
+    private bool CanLoadScene(string sceneName, string scenePath)
     {
         if (Application.CanStreamedLevelBeLoaded(sceneName))
         {
-            SceneManager.LoadScene(sceneName);
             return true;
         }
 
 #if UNITY_EDITOR
         if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath) != null)
         {
-            EditorSceneManager.LoadSceneInPlayMode(scenePath, new LoadSceneParameters(LoadSceneMode.Single));
             return true;
         }
 #endif
 
         return false;
+    }
+
+    private IEnumerator LoadSceneAsyncRoutine(string sceneName, string scenePath, string message)
+    {
+        SceneTransitionOverlay.SetMessage(message);
+        SceneTransitionOverlay.SetProgress(0f);
+
+        if (Application.CanStreamedLevelBeLoaded(sceneName))
+        {
+            AsyncOperation operation = SceneManager.LoadSceneAsync(sceneName);
+            if (operation == null)
+            {
+                yield break;
+            }
+
+            operation.allowSceneActivation = false;
+
+            while (operation.progress < 0.9f)
+            {
+                float progress = Mathf.Clamp01(operation.progress / 0.9f);
+                SceneTransitionOverlay.SetProgress(progress);
+                if (loadingProgressFill != null)
+                {
+                    loadingProgressFill.fillAmount = progress;
+                }
+
+                yield return null;
+            }
+
+            SceneTransitionOverlay.SetProgress(1f);
+            if (loadingProgressFill != null)
+            {
+                loadingProgressFill.fillAmount = 1f;
+            }
+
+            yield return null;
+            operation.allowSceneActivation = true;
+
+            while (!operation.isDone)
+            {
+                yield return null;
+            }
+
+            yield break;
+        }
+
+#if UNITY_EDITOR
+        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath) != null)
+        {
+            SceneTransitionOverlay.SetProgress(1f);
+            yield return null;
+            EditorSceneManager.LoadSceneInPlayMode(scenePath, new LoadSceneParameters(LoadSceneMode.Single));
+        }
+#else
+        yield break;
+#endif
     }
 
     private IEnumerator FadeCanvas(float from, float to, float duration)
@@ -406,6 +469,11 @@ public class MainMenuController : MonoBehaviour
 
         if (visible)
         {
+            if (loadingStatusText != null)
+            {
+                loadingStatusText.text = playIntroStoryCutscene ? LoadingIntroMessage : LoadingGameMessage;
+            }
+
             if (loadingAnimationRoutine == null)
             {
                 loadingAnimationRoutine = StartCoroutine(AnimateLoadingPanel());
@@ -444,7 +512,7 @@ public class MainMenuController : MonoBehaviour
         panelRect.SetAsLastSibling();
 
         Image panelImage = panelRect.gameObject.AddComponent<Image>();
-        panelImage.color = new Color(0.003f, 0.003f, 0.006f, 0.92f);
+        panelImage.color = new Color(0.004f, 0.006f, 0.007f, 0.94f);
         panelImage.raycastTarget = true;
 
         RectTransform textRect = CreateRect("ReloadText", panelRect);
@@ -455,7 +523,7 @@ public class MainMenuController : MonoBehaviour
         textRect.anchoredPosition = new Vector2(0f, 12f);
 
         loadingStatusText = textRect.gameObject.AddComponent<TextMeshProUGUI>();
-        loadingStatusText.text = "LOADING...";
+        loadingStatusText.text = LoadingIntroMessage;
         loadingStatusText.alignment = TextAlignmentOptions.Center;
         loadingStatusText.fontSize = 52f;
         loadingStatusText.fontStyle = FontStyles.Bold | FontStyles.UpperCase;
@@ -463,11 +531,11 @@ public class MainMenuController : MonoBehaviour
         loadingStatusText.enableAutoSizing = true;
         loadingStatusText.fontSizeMin = 34f;
         loadingStatusText.fontSizeMax = 56f;
-        loadingStatusText.color = new Color(0.86f, 0.78f, 0.72f, 1f);
+        loadingStatusText.color = new Color(0.9f, 0.84f, 0.76f, 1f);
         loadingStatusText.raycastTarget = false;
 
         Outline textOutline = textRect.gameObject.AddComponent<Outline>();
-        textOutline.effectColor = new Color(0.62f, 0f, 0f, 0.8f);
+        textOutline.effectColor = new Color(0.72f, 0.04f, 0.02f, 0.85f);
         textOutline.effectDistance = new Vector2(2f, -2f);
 
         RectTransform barRoot = CreateRect("ReloadProgressBar", panelRect);
@@ -478,14 +546,14 @@ public class MainMenuController : MonoBehaviour
         barRoot.anchoredPosition = new Vector2(0f, -64f);
 
         Image barBackground = barRoot.gameObject.AddComponent<Image>();
-        barBackground.color = new Color(0.12f, 0.08f, 0.09f, 0.9f);
+        barBackground.color = new Color(0.04f, 0.055f, 0.055f, 0.95f);
         barBackground.raycastTarget = false;
 
         RectTransform fillRect = CreateRect("Fill", barRoot);
         Stretch(fillRect);
 
         loadingProgressFill = fillRect.gameObject.AddComponent<Image>();
-        loadingProgressFill.color = new Color(0.72f, 0f, 0f, 1f);
+        loadingProgressFill.color = new Color(0.86f, 0.12f, 0.035f, 1f);
         loadingProgressFill.type = Image.Type.Filled;
         loadingProgressFill.fillMethod = Image.FillMethod.Horizontal;
         loadingProgressFill.fillOrigin = 0;

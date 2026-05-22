@@ -20,9 +20,14 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
     private const string IntroSceneName = "IntroStoryCutscene";
     private const string DefaultGameplaySceneName = "Level_01";
     private const string DefaultGameplayScenePath = "Assets/Scenes/Level_01.unity";
+    private const int MaxProceduralAudioSampleRate = 22050;
 
     private static string gameplaySceneName = DefaultGameplaySceneName;
     private static string gameplayScenePath = DefaultGameplayScenePath;
+    private static AudioClip cachedAmbienceClip;
+    private static AudioClip cachedHeartbeatClip;
+    private static AudioClip cachedWhisperClip;
+    private static AudioClip cachedGrowlClip;
 
     [Header("Timing")]
     [SerializeField] private float fadeDuration = 1f;
@@ -30,7 +35,13 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
 
     [Header("Camera")]
     [SerializeField] private float subtleShakeAmount = 0.045f;
+    [SerializeField] private float actionShakeAmount = 0.18f;
+    [SerializeField] private float shotTransitionDuration = 0.42f;
     [SerializeField] private float cameraHeight = 0.75f;
+
+    [Header("Trailer Presentation")]
+    [SerializeField] private bool enableRuntimeTrailerEnhancements = true;
+    [SerializeField] private float titleCardDuration = 3.6f;
 
     [Header("Audio")]
     [SerializeField, Range(0f, 1f)] private float ambienceVolume = 0.45f;
@@ -43,6 +54,7 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
     private readonly List<BehaviourState> disabledBehaviours = new List<BehaviourState>();
     private readonly List<CanvasState> hiddenCanvases = new List<CanvasState>();
     private readonly List<CameraState> gameplayCameras = new List<CameraState>();
+    private readonly List<AudioListenerState> mutedAudioListeners = new List<AudioListenerState>();
     private readonly List<AudioSourceState> pausedAudioSources = new List<AudioSourceState>();
     private readonly List<GameObject> runtimeObjects = new List<GameObject>();
 
@@ -55,20 +67,49 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
     private RectTransform topBar;
     private RectTransform bottomBar;
     private Text subtitleText;
+    private CanvasGroup titleCardGroup;
+    private Text titleCardText;
     private AudioSource ambienceSource;
     private AudioSource heartbeatSource;
     private AudioSource whisperSource;
     private AudioSource growlSource;
     private Transform playerTransform;
     private Rigidbody playerRigidbody;
+    private Transform cinematicWeaponRoot;
+    private Transform cinematicMuzzlePoint;
+    private Transform enemyTargetTransform;
+    private Vector3 enemyOriginalPosition;
+    private Quaternion enemyOriginalRotation;
+    private bool enemyOriginalCaptured;
+    private Vector3 enemyFocusPoint;
+    private Vector3 weaponFocusPoint;
+    private Light muzzleFlashLight;
+    private Light actionKeyLight;
+    private Light monsterRevealLight;
+    private ParticleSystem cinematicMuzzleFlash;
+    private ParticleSystem cinematicMuzzleSmoke;
+    private ParticleSystem cinematicImpactSparks;
     private GameObject liveCinemachineCamera;
     private CursorLockMode previousCursorLock;
     private bool previousCursorVisible;
     private bool isPlaying;
     private bool skipRequested;
     private bool isLoadingGameplay;
+    private bool renderSettingsCaptured;
+    private bool previousFog;
+    private Color previousFogColor;
+    private FogMode previousFogMode;
+    private float previousFogDensity;
+    private Color previousAmbientLight;
+    private float previousAmbientIntensity;
     private float introStartTime;
     private float sequenceDuration;
+    private float actionStartTime = -1f;
+    private float chaseStartTime = -1f;
+    private float titleStartTime = -1f;
+    private int triggeredActionPulse = -1;
+    private float actionImpulse;
+    private float enemyHitImpulse;
 
     public static void SetGameplayTarget(string sceneName, string scenePath)
     {
@@ -128,10 +169,12 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
     private IEnumerator PlayIntroRoutine()
     {
         RebindSceneReferences();
+        SceneTransitionOverlay.SetMessage("ROLLING THE LAST STAND...");
 
         if (playerTransform == null)
         {
             Debug.LogWarning("Intro story cutscene could not find the Player object. Loading gameplay scene directly.", this);
+            SceneTransitionOverlay.SetMessage("ENTERING THE ARENA...");
             LoadGameplayScene();
             yield break;
         }
@@ -140,11 +183,11 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         introStartTime = Time.unscaledTime;
         BuildOverlay();
         BuildCinematicCamera();
+        PrepareSceneForCutscene();
         BuildShotList();
         BuildTimeline();
         BuildAtmosphere();
         CreateCinemachineRig();
-        PrepareSceneForCutscene();
 
         if (director != null)
         {
@@ -155,6 +198,8 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         StartAudio();
         SetBarsVisible(true);
         UpdateCutsceneCamera(0f);
+        SceneTransitionOverlay.SetProgress(1f);
+        yield return SceneTransitionOverlay.FadeOutAndDestroy(0.2f);
         yield return FadeTo(0f, fadeDuration);
 
         float elapsed = 0f;
@@ -201,6 +246,7 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
 
     private void RestoreSceneAfterCutscene()
     {
+        RestoreCinematicRuntimeState();
         RestoreGameplayCanvases();
         RestorePausedAudio();
         RestoreGameplayBehaviours();
@@ -294,76 +340,146 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         AddTextShadow(subtitleText);
 
         fadeImage.transform.SetAsLastSibling();
+        BuildTitleCardOverlay(root);
+    }
+
+    private void BuildTitleCardOverlay(RectTransform root)
+    {
+        GameObject titleRoot = new GameObject("IntroStory_FinalTitleCard", typeof(RectTransform));
+        runtimeObjects.Add(titleRoot);
+        RectTransform titleRect = titleRoot.GetComponent<RectTransform>();
+        titleRect.SetParent(root, false);
+        titleRect.localScale = Vector3.one;
+        Stretch(titleRect);
+
+        titleCardGroup = titleRoot.AddComponent<CanvasGroup>();
+        titleCardGroup.alpha = 0f;
+        titleCardGroup.interactable = false;
+        titleCardGroup.blocksRaycasts = false;
+
+        Image background = titleRoot.AddComponent<Image>();
+        background.color = Color.black;
+        background.raycastTarget = false;
+
+        titleCardText = CreateOverlayText("Title", titleRect, "THE LAST STAND", 78, new Color(0.92f, 0.86f, 0.78f, 1f));
+        Anchor(titleCardText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 34f), new Vector2(1220f, 110f), new Vector2(0.5f, 0.5f));
+        titleCardText.fontStyle = FontStyle.Bold;
+        AddTextShadow(titleCardText);
+
+        Text titleCardSubtitleText = CreateOverlayText("Subtitle", titleRect, "Kill the Monster. Survive the Arena.", 30, new Color(0.78f, 0.16f, 0.1f, 1f));
+        Anchor(titleCardSubtitleText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -58f), new Vector2(1060f, 70f), new Vector2(0.5f, 0.5f));
+        titleCardSubtitleText.fontStyle = FontStyle.Bold;
+        AddTextShadow(titleCardSubtitleText);
+
+        titleRect.SetAsLastSibling();
     }
 
     private void BuildShotList()
     {
         shots.Clear();
         subtitles.Clear();
+        triggeredActionPulse = -1;
+        actionImpulse = 0f;
+        enemyHitImpulse = 0f;
+        actionStartTime = -1f;
+        chaseStartTime = -1f;
+        titleStartTime = -1f;
 
         Vector3 player = playerTransform.position;
         Vector3 playerForward = playerTransform.forward.sqrMagnitude > 0.01f ? playerTransform.forward : Vector3.forward;
+        Vector3 playerRight = playerTransform.right.sqrMagnitude > 0.01f ? playerTransform.right : Vector3.right;
+        float lowCameraHeight = Mathf.Max(0.35f, cameraHeight);
         Vector3 playerFocus = player + Vector3.up * 0.72f;
         Vector3 floorFocus = player + playerForward * 4.5f;
         floorFocus.y = Mathf.Max(0.04f, player.y + 0.04f);
 
         Vector3 furniture = FindLargeFurniturePoint(player + new Vector3(0f, 1.6f, 8f));
-        Vector3 toy = FindToyPoint(player + new Vector3(-3f, 0.45f, 3f));
+        Vector3 arenaDetail = FindToyPoint(player + new Vector3(-3f, 0.45f, 3f));
         Vector3 enemy = FindEnemyOrSpawnPoint(player + playerForward * 9f + Vector3.up * 0.8f);
-        Vector3 eyes = enemy + Vector3.up * 0.62f;
+        enemyTargetTransform = FindEnemyTargetTransform();
+        if (enemyTargetTransform != null)
+        {
+            enemy = enemyTargetTransform.position + Vector3.up * 0.52f;
+            enemyOriginalPosition = enemyTargetTransform.position;
+            enemyOriginalRotation = enemyTargetTransform.rotation;
+            enemyOriginalCaptured = true;
+        }
 
-        CreateMonsterEyes(eyes);
+        enemyFocusPoint = enemy + Vector3.up * 0.62f;
+        CreateCinematicWeaponRig(player, playerForward, playerRight);
+        weaponFocusPoint = cinematicMuzzlePoint != null
+            ? cinematicMuzzlePoint.position
+            : player + Vector3.up * 1.08f + playerForward * 0.95f + playerRight * 0.34f;
+
+        CreateMonsterEyes(enemyFocusPoint);
         CreateShadowEnemy(enemy + new Vector3(0.55f, -0.2f, 0.2f), 1f);
         CreateShadowEnemy(enemy + new Vector3(-0.75f, -0.22f, 0.8f), 0.82f);
+        CreateActionLighting(enemyFocusPoint);
+        CreateCinematicActionEffects();
 
-        AddShot("Fade In: Giant Room",
-            player + new Vector3(-6.2f, cameraHeight, -7.2f),
-            player + new Vector3(3.6f, cameraHeight * 0.82f, -4.7f),
-            floorFocus + new Vector3(-2.5f, 0f, 0f),
-            floorFocus + new Vector3(2f, 0.05f, 1.2f),
-            4.2f, 52f);
+        AddShot("Opening Establishing Arena",
+            player - playerForward * 11.5f - playerRight * 6.8f + Vector3.up * 3.1f,
+            player - playerForward * 7.5f - playerRight * 2.7f + Vector3.up * 1.85f,
+            furniture + Vector3.up * 0.28f,
+            floorFocus + playerRight * 1.8f + Vector3.up * 0.15f,
+            4.8f, 54f);
 
-        AddShot("Furniture Scale",
-            furniture + new Vector3(-5.5f, 2.2f, -6.4f),
-            furniture + new Vector3(-2.3f, 1.18f, -2.8f),
-            furniture,
-            furniture + Vector3.up * 0.6f,
-            4.2f, 46f);
+        AddShot("Low Fog Arena Track",
+            arenaDetail + playerRight * 3.4f - playerForward * 3.7f + Vector3.up * lowCameraHeight,
+            arenaDetail - playerRight * 1.6f + playerForward * 1.5f + Vector3.up * (lowCameraHeight * 0.76f),
+            arenaDetail,
+            playerFocus + playerForward * 2.2f,
+            3.8f, 44f);
 
-        AddShot("Abandoned Toys",
-            toy + new Vector3(3f, 0.72f, -2.7f),
-            toy + new Vector3(-1.6f, 0.48f, 1.7f),
-            toy,
-            toy + Vector3.up * 0.25f,
-            3.6f, 42f);
+        AddShot("Weapon Reveal",
+            weaponFocusPoint - playerForward * 1.15f - playerRight * 0.34f + Vector3.up * 0.22f,
+            weaponFocusPoint - playerForward * 0.46f + playerRight * 0.12f + Vector3.up * 0.08f,
+            weaponFocusPoint + playerForward * 0.5f,
+            weaponFocusPoint + playerForward * 1.2f,
+            3.7f, 38f);
 
-        AddShot("Monster Eyes",
-            eyes + new Vector3(-3.7f, 1.12f, -4.9f),
-            eyes + new Vector3(-1.25f, 0.78f, -2.05f),
-            eyes,
-            eyes,
-            4.1f, 36f);
+        AddShot("Monster Reveal Push",
+            enemyFocusPoint - playerForward * 5.8f - playerRight * 2.6f + Vector3.up * 1.1f,
+            enemyFocusPoint - playerForward * 2.3f - playerRight * 0.8f + Vector3.up * 0.58f,
+            enemyFocusPoint,
+            enemyFocusPoint + Vector3.up * 0.12f,
+            4.2f, 34f);
 
-        AddShot("Enemies Lurking",
-            enemy + new Vector3(4.4f, 1.1f, -5.6f),
-            enemy + new Vector3(1.75f, 0.84f, -2.3f),
-            enemy + Vector3.up * 0.25f,
-            enemy + Vector3.up * 0.48f,
-            4.2f, 44f);
+        AddShot("Breath Before Contact",
+            weaponFocusPoint - playerForward * 0.25f + playerRight * 0.42f + Vector3.up * 0.05f,
+            weaponFocusPoint + playerForward * 0.22f + playerRight * 0.22f + Vector3.up * 0.03f,
+            enemyFocusPoint,
+            enemyFocusPoint,
+            3.0f, 42f);
 
-        AddShot("Reveal Player",
-            playerFocus + new Vector3(-5.3f, 1.0f, -5.8f),
-            playerFocus + new Vector3(-1.35f, 0.72f, -1.6f),
+        actionStartTime = AddShot("First Contact Fire",
+            weaponFocusPoint - playerForward * 0.28f + playerRight * 0.1f + Vector3.up * 0.12f,
+            weaponFocusPoint + playerForward * 0.18f - playerRight * 0.08f + Vector3.up * 0.06f,
+            enemyFocusPoint,
+            enemyFocusPoint + Vector3.up * 0.05f,
+            3.15f, 39f).startTime;
+
+        AddShot("Monster Hit Reaction",
+            enemyFocusPoint + playerRight * 2.8f - playerForward * 3.2f + Vector3.up * 1.0f,
+            enemyFocusPoint + playerRight * 1.2f - playerForward * 1.8f + Vector3.up * 0.64f,
+            enemyFocusPoint,
+            enemyFocusPoint + Vector3.up * 0.26f,
+            2.7f, 36f);
+
+        chaseStartTime = AddShot("Survival Chase",
+            playerFocus + playerForward * 3.6f + playerRight * 1.8f + Vector3.up * 0.52f,
+            playerFocus - playerForward * 1.3f - playerRight * 0.7f + Vector3.up * 0.36f,
+            enemyFocusPoint,
             playerFocus,
-            playerFocus + Vector3.up * 0.08f,
-            4.7f, 43f);
+            3.35f, 48f).startTime;
 
-        AddShot("Ready To Survive",
-            playerFocus + new Vector3(1.7f, 0.66f, -2.35f),
-            playerFocus + new Vector3(0.15f, 0.62f, -1.1f),
+        titleStartTime = AddShot("Final Title Card",
+            playerFocus - playerForward * 2.4f + playerRight * 0.4f + Vector3.up * 0.45f,
+            playerFocus - playerForward * 2.2f + Vector3.up * 0.45f,
             playerFocus,
             playerFocus,
-            3.4f, 39f);
+            titleCardDuration,
+            45f).startTime;
 
         sequenceDuration = 0f;
         foreach (Shot shot in shots)
@@ -371,55 +487,465 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
             sequenceDuration = Mathf.Max(sequenceDuration, shot.startTime + shot.duration);
         }
 
-        subtitles.Add(new SubtitleCue(1.1f, 4.9f, "The room was never empty."));
-        subtitles.Add(new SubtitleCue(5.2f, 8.9f, "Every shadow became too large."));
-        subtitles.Add(new SubtitleCue(9.3f, 12.9f, "The toys stopped pretending."));
-        subtitles.Add(new SubtitleCue(13.4f, 17.5f, "Something is watching from the dark."));
-        subtitles.Add(new SubtitleCue(18.2f, 22.8f, "You are small. You are trapped."));
-        subtitles.Add(new SubtitleCue(23.4f, 28.0f, "Find a weapon. Survive."));
+        subtitles.Add(new SubtitleCue(1.0f, 4.6f, "The arena went quiet."));
+        subtitles.Add(new SubtitleCue(5.4f, 8.3f, "Every corner learned to breathe."));
+        subtitles.Add(new SubtitleCue(9.0f, 12.1f, "One weapon. One chance."));
+        subtitles.Add(new SubtitleCue(13.1f, 16.8f, "It was already hunting you."));
+        subtitles.Add(new SubtitleCue(18.2f, 21.0f, "Hold the line."));
+        subtitles.Add(new SubtitleCue(22.8f, 26.2f, "Run when the dark runs back."));
 
-        Debug.Log($"Intro Story Cutscene built {shots.Count} camera shots in the copied toy-room environment.", this);
+        Debug.Log($"Intro Story Cutscene built {shots.Count} AAA-style trailer shots with runtime-only enhancements.", this);
     }
 
-    private void AddShot(string name, Vector3 from, Vector3 to, Vector3 lookFrom, Vector3 lookTo, float duration, float fov)
+    private Shot AddShot(string name, Vector3 from, Vector3 to, Vector3 lookFrom, Vector3 lookTo, float duration, float fov)
     {
         float start = shots.Count == 0 ? 0f : shots[shots.Count - 1].startTime + shots[shots.Count - 1].duration;
-        shots.Add(new Shot(name, start, Mathf.Max(0.1f, duration), from, to, lookFrom, lookTo, fov));
+        Shot shot = new Shot(name, start, Mathf.Max(0.1f, duration), from, to, lookFrom, lookTo, fov);
+        shots.Add(shot);
+        return shot;
+    }
+
+    private Transform FindEnemyTargetTransform()
+    {
+        EnemyHealth bestEnemy = null;
+        float bestScore = float.MaxValue;
+        foreach (EnemyHealth enemy in FindObjectsByType<EnemyHealth>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (enemy == null || playerTransform == null || enemy.transform.root == playerTransform.root)
+            {
+                continue;
+            }
+
+            float distance = Vector3.Distance(enemy.transform.position, playerTransform.position);
+            bool hasMovement = enemy.GetComponent<EnemyMovement>() != null;
+            float score = distance - (hasMovement ? 80f : 0f);
+            if (score < bestScore)
+            {
+                bestScore = score;
+                bestEnemy = enemy;
+            }
+        }
+
+        return bestEnemy != null ? bestEnemy.transform : null;
+    }
+
+    private void CreateCinematicWeaponRig(Vector3 player, Vector3 forward, Vector3 right)
+    {
+        if (!enableRuntimeTrailerEnhancements)
+        {
+            return;
+        }
+
+        GameObject source = ResolveTrailerWeaponSource();
+        if (source == null)
+        {
+            return;
+        }
+
+        GameObject rig = CreateRuntimeObject("IntroStory_CinematicWeaponRig");
+        rig.transform.SetPositionAndRotation(
+            player + Vector3.up * 1.05f + forward * 0.62f + right * 0.32f,
+            Quaternion.LookRotation(forward, Vector3.up));
+
+        GameObject model = Instantiate(source, rig.transform);
+        model.name = "CinematicWeaponModel";
+        model.SetActive(true);
+
+        bool sourceBelongsToPlayer = playerTransform != null && source.transform.root == playerTransform.root;
+        if (sourceBelongsToPlayer)
+        {
+            model.transform.localPosition = source.transform.localPosition;
+            model.transform.localRotation = source.transform.localRotation;
+            model.transform.localScale = source.transform.localScale;
+        }
+        else
+        {
+            model.transform.localPosition = new Vector3(0.04f, -0.2f, 0.42f);
+            model.transform.localRotation = Quaternion.identity;
+            model.transform.localScale = Vector3.one;
+        }
+
+        runtimeObjects.Add(model);
+        cinematicWeaponRoot = rig.transform;
+        PrepareCinematicWeaponModel(model);
+        cinematicMuzzlePoint = FindOrCreateCinematicMuzzle(model.transform, forward);
+    }
+
+    private GameObject ResolveTrailerWeaponSource()
+    {
+        PlayerInventory inventory = playerTransform != null ? playerTransform.GetComponent<PlayerInventory>() : null;
+        if (inventory != null && inventory.slots != null)
+        {
+            GameObject rifle = ResolveTrailerWeaponFromSlot(inventory, WeaponType.Rifle);
+            if (rifle != null)
+            {
+                return rifle;
+            }
+
+            GameObject gun = ResolveTrailerWeaponFromSlot(inventory, WeaponType.Gun);
+            if (gun != null)
+            {
+                return gun;
+            }
+        }
+
+        PlayerShooting shooting = playerTransform != null ? playerTransform.GetComponentInChildren<PlayerShooting>(true) : null;
+        if (shooting != null && shooting.weaponDefinition != null)
+        {
+            if (shooting.weaponDefinition.fpsModelPrefab != null)
+            {
+                return shooting.weaponDefinition.fpsModelPrefab;
+            }
+
+            if (shooting.weaponDefinition.weaponPrefab != null)
+            {
+                return shooting.weaponDefinition.weaponPrefab;
+            }
+        }
+
+        return null;
+    }
+
+    private GameObject ResolveTrailerWeaponFromSlot(PlayerInventory inventory, WeaponType type)
+    {
+        if (inventory == null || inventory.slots == null)
+        {
+            return null;
+        }
+
+        foreach (WeaponSlot slot in inventory.slots)
+        {
+            if (slot == null || slot.type != type)
+            {
+                continue;
+            }
+
+            if (slot.activeModel != null)
+            {
+                return slot.activeModel;
+            }
+
+            if (slot.weaponDefinition != null && slot.weaponDefinition.fpsModelPrefab != null)
+            {
+                return slot.weaponDefinition.fpsModelPrefab;
+            }
+
+            if (slot.weaponDefinition != null && slot.weaponDefinition.weaponPrefab != null)
+            {
+                return slot.weaponDefinition.weaponPrefab;
+            }
+
+            if (slot.weaponPrefab != null)
+            {
+                return slot.weaponPrefab;
+            }
+        }
+
+        return null;
+    }
+
+    private void PrepareCinematicWeaponModel(GameObject model)
+    {
+        if (model == null)
+        {
+            return;
+        }
+
+        foreach (Transform child in model.GetComponentsInChildren<Transform>(true))
+        {
+            child.gameObject.SetActive(true);
+        }
+
+        foreach (Collider collider in model.GetComponentsInChildren<Collider>(true))
+        {
+            collider.enabled = false;
+        }
+
+        foreach (Rigidbody body in model.GetComponentsInChildren<Rigidbody>(true))
+        {
+            body.isKinematic = true;
+            body.detectCollisions = false;
+        }
+
+        foreach (MonoBehaviour behaviour in model.GetComponentsInChildren<MonoBehaviour>(true))
+        {
+            behaviour.enabled = false;
+        }
+
+        foreach (Renderer renderer in model.GetComponentsInChildren<Renderer>(true))
+        {
+            renderer.enabled = true;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            renderer.receiveShadows = true;
+        }
+    }
+
+    private Transform FindOrCreateCinematicMuzzle(Transform modelRoot, Vector3 fallbackForward)
+    {
+        if (modelRoot == null)
+        {
+            return null;
+        }
+
+        string[] names = { "FPMuzzlePoint", "GunBarrelEnd", "MuzzlePoint", "Muzzle", "BarrelTip", "FirePoint" };
+        foreach (string candidateName in names)
+        {
+            foreach (Transform child in modelRoot.GetComponentsInChildren<Transform>(true))
+            {
+                if (child.name.Equals(candidateName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return child;
+                }
+            }
+        }
+
+        foreach (Transform child in modelRoot.GetComponentsInChildren<Transform>(true))
+        {
+            string lowerName = child.name.ToLowerInvariant();
+            if (lowerName.Contains("muzzle") || lowerName.Contains("barrel") || lowerName.Contains("firepoint") || lowerName.Contains("tip"))
+            {
+                return child;
+            }
+        }
+
+        GameObject muzzle = CreateRuntimeObject("IntroStory_CinematicMuzzlePoint");
+        muzzle.transform.SetParent(modelRoot, true);
+        muzzle.transform.position = EstimateWeaponMuzzlePosition(modelRoot, fallbackForward);
+        muzzle.transform.rotation = Quaternion.LookRotation(fallbackForward.sqrMagnitude > 0.001f ? fallbackForward.normalized : modelRoot.forward, Vector3.up);
+        return muzzle.transform;
+    }
+
+    private Vector3 EstimateWeaponMuzzlePosition(Transform modelRoot, Vector3 fallbackForward)
+    {
+        Vector3 forward = fallbackForward.sqrMagnitude > 0.001f ? fallbackForward.normalized : modelRoot.forward;
+        Renderer[] renderers = modelRoot.GetComponentsInChildren<Renderer>(true);
+        if (renderers == null || renderers.Length == 0)
+        {
+            return modelRoot.position + forward * 0.85f;
+        }
+
+        Vector3 bestPoint = modelRoot.position + forward * 0.85f;
+        float bestProjection = float.NegativeInfinity;
+        foreach (Renderer renderer in renderers)
+        {
+            if (renderer == null)
+            {
+                continue;
+            }
+
+            Bounds bounds = renderer.bounds;
+            Vector3[] corners =
+            {
+                new Vector3(bounds.min.x, bounds.min.y, bounds.min.z),
+                new Vector3(bounds.min.x, bounds.min.y, bounds.max.z),
+                new Vector3(bounds.min.x, bounds.max.y, bounds.min.z),
+                new Vector3(bounds.min.x, bounds.max.y, bounds.max.z),
+                new Vector3(bounds.max.x, bounds.min.y, bounds.min.z),
+                new Vector3(bounds.max.x, bounds.min.y, bounds.max.z),
+                new Vector3(bounds.max.x, bounds.max.y, bounds.min.z),
+                new Vector3(bounds.max.x, bounds.max.y, bounds.max.z)
+            };
+
+            foreach (Vector3 corner in corners)
+            {
+                float projection = Vector3.Dot(corner, forward);
+                if (projection > bestProjection)
+                {
+                    bestProjection = projection;
+                    bestPoint = corner;
+                }
+            }
+        }
+
+        return bestPoint + forward * 0.035f;
+    }
+
+    private void CreateActionLighting(Vector3 enemyFocus)
+    {
+        if (!enableRuntimeTrailerEnhancements)
+        {
+            return;
+        }
+
+        GameObject actionLightObject = CreateRuntimeObject("IntroStory_ActionKeyLight");
+        actionLightObject.transform.position = enemyFocus + new Vector3(0f, 2.0f, -1.4f);
+        actionKeyLight = actionLightObject.AddComponent<Light>();
+        actionKeyLight.type = LightType.Point;
+        actionKeyLight.range = 12f;
+        actionKeyLight.intensity = 0.65f;
+        actionKeyLight.color = new Color(0.95f, 0.22f, 0.08f, 1f);
+        actionKeyLight.shadows = LightShadows.Soft;
+
+        GameObject monsterLightObject = CreateRuntimeObject("IntroStory_MonsterRevealLight");
+        monsterLightObject.transform.position = enemyFocus + Vector3.up * 0.25f;
+        monsterRevealLight = monsterLightObject.AddComponent<Light>();
+        monsterRevealLight.type = LightType.Point;
+        monsterRevealLight.range = 4.6f;
+        monsterRevealLight.intensity = 0.35f;
+        monsterRevealLight.color = new Color(0.72f, 0.02f, 0.01f, 1f);
+        monsterRevealLight.shadows = LightShadows.Soft;
+    }
+
+    private void CreateCinematicActionEffects()
+    {
+        if (!enableRuntimeTrailerEnhancements)
+        {
+            return;
+        }
+
+        Transform muzzle = cinematicMuzzlePoint;
+        if (muzzle == null)
+        {
+            return;
+        }
+
+        GameObject lightObject = CreateRuntimeObject("IntroStory_CinematicMuzzleFlashLight");
+        lightObject.transform.SetParent(muzzle, false);
+        lightObject.transform.localPosition = Vector3.zero;
+        muzzleFlashLight = lightObject.AddComponent<Light>();
+        muzzleFlashLight.type = LightType.Point;
+        muzzleFlashLight.range = 5.8f;
+        muzzleFlashLight.intensity = 0f;
+        muzzleFlashLight.color = new Color(1f, 0.58f, 0.18f, 1f);
+        muzzleFlashLight.shadows = LightShadows.Soft;
+
+        cinematicMuzzleFlash = CreateParticleBurst("IntroStory_CinematicMuzzleFlash", muzzle, new Color(1f, 0.66f, 0.22f, 1f), 0.075f, 0.075f, 2.8f, 0.18f, 14, ParticleSystemShapeType.Cone);
+        cinematicMuzzleSmoke = CreateParticleBurst("IntroStory_CinematicMuzzleSmoke", muzzle, new Color(0.46f, 0.43f, 0.38f, 0.55f), 0.24f, 0.32f, 0.82f, 0.1f, 9, ParticleSystemShapeType.Cone);
+
+        GameObject impactRoot = CreateRuntimeObject("IntroStory_CinematicImpactSparks");
+        impactRoot.transform.position = enemyFocusPoint;
+        cinematicImpactSparks = CreateParticleBurst("ImpactBurst", impactRoot.transform, new Color(1f, 0.36f, 0.08f, 1f), 0.16f, 0.24f, 2.6f, 0.07f, 22, ParticleSystemShapeType.Hemisphere);
+    }
+
+    private ParticleSystem CreateParticleBurst(string objectName, Transform parent, Color color, float duration, float lifetime, float speed, float size, short burstCount, ParticleSystemShapeType shapeType)
+    {
+        GameObject obj = CreateRuntimeObject(objectName);
+        obj.transform.SetParent(parent, false);
+        obj.transform.localPosition = Vector3.zero;
+        obj.transform.localRotation = Quaternion.identity;
+
+        ParticleSystem particles = obj.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystem.MainModule main = particles.main;
+        main.duration = duration;
+        main.startLifetime = lifetime;
+        main.startSpeed = speed;
+        main.startSize = size;
+        main.startColor = color;
+        main.loop = false;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+
+        ParticleSystem.EmissionModule emission = particles.emission;
+        emission.rateOverTime = 0f;
+        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, burstCount) });
+
+        ParticleSystem.ShapeModule shape = particles.shape;
+        shape.shapeType = shapeType;
+        shape.angle = shapeType == ParticleSystemShapeType.Cone ? 13f : 25f;
+        shape.radius = shapeType == ParticleSystemShapeType.Cone ? 0.025f : 0.16f;
+
+        return particles;
     }
 
     private void BuildAtmosphere()
     {
+        ApplyCinematicRenderSettings();
         CreateDustAndFog();
         CreateMoonlight();
         TryCreateDepthOfFieldVolume();
 
         ambienceSource = gameObject.AddComponent<AudioSource>();
-        ambienceSource.clip = CreateDroneClip("IntroStory_Ambience", 7.5f, 46f, 0.6f);
+        if (cachedAmbienceClip == null)
+        {
+            cachedAmbienceClip = CreateDroneClip("IntroStory_Ambience", 7.5f, 46f, 0.6f);
+        }
+
+        ambienceSource.clip = cachedAmbienceClip;
         ambienceSource.loop = true;
         ambienceSource.playOnAwake = false;
         ambienceSource.spatialBlend = 0f;
         ambienceSource.ignoreListenerPause = true;
 
         heartbeatSource = gameObject.AddComponent<AudioSource>();
-        heartbeatSource.clip = CreateHeartbeatClip("IntroStory_Heartbeat", 2.4f);
+        if (cachedHeartbeatClip == null)
+        {
+            cachedHeartbeatClip = CreateHeartbeatClip("IntroStory_Heartbeat", 2.4f);
+        }
+
+        heartbeatSource.clip = cachedHeartbeatClip;
         heartbeatSource.loop = true;
         heartbeatSource.playOnAwake = false;
         heartbeatSource.spatialBlend = 0f;
         heartbeatSource.ignoreListenerPause = true;
 
         whisperSource = gameObject.AddComponent<AudioSource>();
-        whisperSource.clip = CreateWhisperClip("IntroStory_Whispers", 5.2f);
+        if (cachedWhisperClip == null)
+        {
+            cachedWhisperClip = CreateWhisperClip("IntroStory_Whispers", 5.2f);
+        }
+
+        whisperSource.clip = cachedWhisperClip;
         whisperSource.loop = true;
         whisperSource.playOnAwake = false;
         whisperSource.spatialBlend = 0f;
         whisperSource.ignoreListenerPause = true;
 
         growlSource = gameObject.AddComponent<AudioSource>();
-        growlSource.clip = CreateGrowlClip("IntroStory_MonsterGrowl", 6.8f);
+        if (cachedGrowlClip == null)
+        {
+            cachedGrowlClip = CreateGrowlClip("IntroStory_MonsterGrowl", 6.8f);
+        }
+
+        growlSource.clip = cachedGrowlClip;
         growlSource.loop = true;
         growlSource.playOnAwake = false;
         growlSource.spatialBlend = 0f;
         growlSource.ignoreListenerPause = true;
+    }
+
+    private void ApplyCinematicRenderSettings()
+    {
+        if (!enableRuntimeTrailerEnhancements || renderSettingsCaptured)
+        {
+            return;
+        }
+
+        previousFog = RenderSettings.fog;
+        previousFogColor = RenderSettings.fogColor;
+        previousFogMode = RenderSettings.fogMode;
+        previousFogDensity = RenderSettings.fogDensity;
+        previousAmbientLight = RenderSettings.ambientLight;
+        previousAmbientIntensity = RenderSettings.ambientIntensity;
+        renderSettingsCaptured = true;
+
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.ExponentialSquared;
+        RenderSettings.fogDensity = 0.038f;
+        RenderSettings.fogColor = new Color(0.025f, 0.028f, 0.035f, 1f);
+        RenderSettings.ambientLight = new Color(0.035f, 0.038f, 0.048f, 1f);
+        RenderSettings.ambientIntensity = 0.36f;
+    }
+
+    private void RestoreCinematicRuntimeState()
+    {
+        if (renderSettingsCaptured)
+        {
+            RenderSettings.fog = previousFog;
+            RenderSettings.fogColor = previousFogColor;
+            RenderSettings.fogMode = previousFogMode;
+            RenderSettings.fogDensity = previousFogDensity;
+            RenderSettings.ambientLight = previousAmbientLight;
+            RenderSettings.ambientIntensity = previousAmbientIntensity;
+            renderSettingsCaptured = false;
+        }
+
+        if (enemyOriginalCaptured && enemyTargetTransform != null)
+        {
+            enemyTargetTransform.SetPositionAndRotation(enemyOriginalPosition, enemyOriginalRotation);
+        }
+
+        enemyOriginalCaptured = false;
     }
 
     private void CreateCinemachineRig()
@@ -468,30 +994,33 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
             return;
         }
 
-        Shot shot = shots[shots.Count - 1];
-        for (int i = 0; i < shots.Count; i++)
-        {
-            float end = shots[i].startTime + shots[i].duration;
-            if (elapsed >= shots[i].startTime && elapsed <= end)
-            {
-                shot = shots[i];
-                break;
-            }
-        }
+        int shotIndex = GetActiveShotIndex(elapsed);
+        Shot shot = shots[shotIndex];
 
         float localTime = Mathf.Clamp01((elapsed - shot.startTime) / shot.duration);
         float t = localTime * localTime * (3f - 2f * localTime);
         Vector3 position = Vector3.Lerp(shot.from, shot.to, t);
         Vector3 focus = Vector3.Lerp(shot.lookFrom, shot.lookTo, t);
+        float targetFov = shot.fov;
 
-        float shakeStrength = subtleShakeAmount * Mathf.InverseLerp(0f, 8f, elapsed);
+        if (shotIndex > 0 && shotTransitionDuration > 0f && elapsed < shot.startTime + shotTransitionDuration)
+        {
+            Shot previous = shots[shotIndex - 1];
+            float blend = Mathf.Clamp01((elapsed - shot.startTime) / shotTransitionDuration);
+            blend = blend * blend * (3f - 2f * blend);
+            position = Vector3.Lerp(previous.to, position, blend);
+            focus = Vector3.Lerp(previous.lookTo, focus, blend);
+            targetFov = Mathf.Lerp(previous.fov, shot.fov, blend);
+        }
+
+        float shakeStrength = subtleShakeAmount * Mathf.InverseLerp(0f, 8f, elapsed) + GetActionShake(elapsed);
         float shakeX = Mathf.Sin(Time.unscaledTime * 18.7f) * Mathf.Sin(Time.unscaledTime * 6.1f) * shakeStrength;
         float shakeY = Mathf.PerlinNoise(Time.unscaledTime * 12.5f, 0.71f) * shakeStrength * 0.7f;
 
         Quaternion rotation = LookAtRotation(position, focus);
         position += rotation * new Vector3(shakeX, shakeY, 0f);
 
-        cinematicCamera.fieldOfView = Mathf.Lerp(cinematicCamera.fieldOfView, shot.fov, Time.unscaledDeltaTime * 3.4f);
+        cinematicCamera.fieldOfView = Mathf.Lerp(cinematicCamera.fieldOfView, targetFov, Time.unscaledDeltaTime * 3.4f);
         cinematicCamera.transform.SetPositionAndRotation(position, rotation);
 
         if (liveCinemachineCamera != null)
@@ -500,8 +1029,38 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         }
     }
 
+    private int GetActiveShotIndex(float elapsed)
+    {
+        int shotIndex = shots.Count - 1;
+        for (int i = 0; i < shots.Count; i++)
+        {
+            float end = shots[i].startTime + shots[i].duration;
+            if (elapsed >= shots[i].startTime && elapsed <= end)
+            {
+                shotIndex = i;
+                break;
+            }
+        }
+
+        return shotIndex;
+    }
+
+    private float GetActionShake(float elapsed)
+    {
+        float impulseShake = actionImpulse * actionShakeAmount;
+        float chaseShake = chaseStartTime >= 0f
+            ? Mathf.InverseLerp(chaseStartTime, chaseStartTime + 0.8f, elapsed) * Mathf.Clamp01(1f - Mathf.InverseLerp(chaseStartTime + 1.8f, chaseStartTime + 3.2f, elapsed)) * actionShakeAmount * 0.36f
+            : 0f;
+
+        return impulseShake + chaseShake;
+    }
+
     private void UpdateAtmosphere(float elapsed)
     {
+        UpdateTrailerAction(elapsed);
+        UpdateTitleCard(elapsed);
+        UpdateCinematicWeaponPose(elapsed);
+
         foreach (Light light in GetComponentsInChildren<Light>(true))
         {
             if (light == null)
@@ -519,6 +1078,154 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
                 float flicker = Mathf.PerlinNoise(elapsed * 3.8f, 0.43f);
                 light.intensity = Mathf.Lerp(0.72f, 1.22f, flicker);
             }
+        }
+
+        if (actionKeyLight != null)
+        {
+            actionKeyLight.intensity = Mathf.Lerp(0.55f, 2.9f, actionImpulse);
+        }
+
+        if (monsterRevealLight != null)
+        {
+            float reveal = actionStartTime >= 0f ? Mathf.Clamp01(Mathf.InverseLerp(actionStartTime - 7.2f, actionStartTime - 3.0f, elapsed)) : 0f;
+            float pulse = 0.5f + Mathf.Sin(elapsed * 3.7f) * 0.5f;
+            monsterRevealLight.intensity = Mathf.Lerp(0.18f, 1.95f, Mathf.Clamp01(reveal * 0.75f + pulse * 0.25f));
+        }
+    }
+
+    private void UpdateTrailerAction(float elapsed)
+    {
+        if (!enableRuntimeTrailerEnhancements || actionStartTime < 0f)
+        {
+            return;
+        }
+
+        float local = elapsed - actionStartTime;
+        float[] pulses = { 0.28f, 0.86f, 1.48f };
+        for (int i = 0; i < pulses.Length; i++)
+        {
+            if (triggeredActionPulse < i && local >= pulses[i])
+            {
+                TriggerCinematicGunshot();
+                triggeredActionPulse = i;
+            }
+        }
+
+        actionImpulse = Mathf.MoveTowards(actionImpulse, 0f, Time.unscaledDeltaTime * 3.4f);
+        enemyHitImpulse = Mathf.MoveTowards(enemyHitImpulse, 0f, Time.unscaledDeltaTime * 2.6f);
+
+        if (muzzleFlashLight != null)
+        {
+            muzzleFlashLight.intensity = Mathf.Lerp(0f, 8.5f, actionImpulse);
+        }
+
+        if (growlSource != null)
+        {
+            growlSource.volume = Mathf.Lerp(growlSource.volume, growlVolume, Time.unscaledDeltaTime * 2.2f);
+            growlSource.pitch = Mathf.Lerp(growlSource.pitch, 1f, Time.unscaledDeltaTime * 1.7f);
+        }
+
+        if (enemyOriginalCaptured && enemyTargetTransform != null)
+        {
+            Vector3 recoilDirection = enemyTargetTransform.position - (cinematicMuzzlePoint != null ? cinematicMuzzlePoint.position : playerTransform.position);
+            recoilDirection.y = 0f;
+            if (recoilDirection.sqrMagnitude < 0.001f)
+            {
+                recoilDirection = -playerTransform.forward;
+            }
+
+            recoilDirection.Normalize();
+            Vector3 offset = recoilDirection * enemyHitImpulse * 0.28f + Vector3.up * Mathf.Sin(enemyHitImpulse * Mathf.PI) * 0.08f;
+            Quaternion flinch = Quaternion.Euler(-enemyHitImpulse * 8f, enemyHitImpulse * 5f, enemyHitImpulse * -4f);
+            enemyTargetTransform.SetPositionAndRotation(enemyOriginalPosition + offset, enemyOriginalRotation * flinch);
+        }
+    }
+
+    private void TriggerCinematicGunshot()
+    {
+        actionImpulse = 1f;
+        enemyHitImpulse = 1f;
+
+        Vector3 muzzlePosition = cinematicMuzzlePoint != null ? cinematicMuzzlePoint.position : weaponFocusPoint;
+        Vector3 fireDirection = (enemyFocusPoint - muzzlePosition).sqrMagnitude > 0.001f
+            ? (enemyFocusPoint - muzzlePosition).normalized
+            : playerTransform.forward;
+        Quaternion fireRotation = Quaternion.LookRotation(fireDirection, Vector3.up);
+
+        if (cinematicMuzzlePoint != null)
+        {
+            cinematicMuzzlePoint.SetPositionAndRotation(muzzlePosition, fireRotation);
+        }
+
+        PlayParticleBurst(cinematicMuzzleFlash, muzzlePosition, fireRotation);
+        PlayParticleBurst(cinematicMuzzleSmoke, muzzlePosition, fireRotation);
+        PlayParticleBurst(cinematicImpactSparks, enemyFocusPoint + UnityEngine.Random.insideUnitSphere * 0.08f, Quaternion.LookRotation(-fireDirection, Vector3.up));
+
+        if (growlSource != null)
+        {
+            growlSource.pitch = UnityEngine.Random.Range(0.88f, 1.08f);
+            growlSource.volume = Mathf.Clamp01(growlVolume + 0.18f);
+        }
+    }
+
+    private void PlayParticleBurst(ParticleSystem particles, Vector3 position, Quaternion rotation)
+    {
+        if (particles == null)
+        {
+            return;
+        }
+
+        particles.transform.SetPositionAndRotation(position, rotation);
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        particles.Play();
+    }
+
+    private void UpdateCinematicWeaponPose(float elapsed)
+    {
+        if (cinematicWeaponRoot == null || playerTransform == null)
+        {
+            return;
+        }
+
+        Vector3 forward = playerTransform.forward.sqrMagnitude > 0.001f ? playerTransform.forward.normalized : Vector3.forward;
+        Vector3 right = playerTransform.right.sqrMagnitude > 0.001f ? playerTransform.right.normalized : Vector3.right;
+        Vector3 basePosition = playerTransform.position + Vector3.up * 1.05f + forward * 0.62f + right * 0.32f;
+        float tension = actionStartTime >= 0f ? Mathf.Clamp01(Mathf.InverseLerp(actionStartTime - 3.2f, actionStartTime + 0.8f, elapsed)) : 0f;
+        Vector3 recoilOffset = -forward * actionImpulse * 0.16f + Vector3.up * actionImpulse * 0.035f;
+        Vector3 breathing = Vector3.up * Mathf.Sin(elapsed * 2.8f) * 0.012f + right * Mathf.Sin(elapsed * 1.7f) * 0.006f;
+        Vector3 aimDirection = enemyFocusPoint - basePosition;
+        if (aimDirection.sqrMagnitude < 0.001f)
+        {
+            aimDirection = forward;
+        }
+
+        cinematicWeaponRoot.position = basePosition + breathing + recoilOffset;
+        cinematicWeaponRoot.rotation = Quaternion.LookRotation(Vector3.Slerp(forward, aimDirection.normalized, tension * 0.55f), Vector3.up);
+        weaponFocusPoint = cinematicMuzzlePoint != null ? cinematicMuzzlePoint.position : basePosition + forward * 0.8f;
+    }
+
+    private void UpdateTitleCard(float elapsed)
+    {
+        if (titleCardGroup == null || titleStartTime < 0f)
+        {
+            return;
+        }
+
+        float local = elapsed - titleStartTime;
+        float fadeIn = Mathf.InverseLerp(0f, 0.7f, local);
+        float fadeOut = 1f - Mathf.InverseLerp(titleCardDuration - 0.65f, titleCardDuration, local);
+        titleCardGroup.alpha = Mathf.Clamp01(Mathf.Min(fadeIn, fadeOut));
+
+        if (subtitleText != null && local >= 0f)
+        {
+            Color color = subtitleText.color;
+            color.a = Mathf.Lerp(color.a, 0f, Time.unscaledDeltaTime * 12f);
+            subtitleText.color = color;
+        }
+
+        if (titleCardText != null)
+        {
+            titleCardText.transform.localScale = Vector3.one * Mathf.Lerp(0.985f, 1.015f, Mathf.Clamp01(local / Mathf.Max(0.1f, titleCardDuration)));
         }
     }
 
@@ -702,6 +1409,7 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         if (active)
         {
             gameplayCameras.Clear();
+            mutedAudioListeners.Clear();
             foreach (Camera camera in FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
                 if (camera == null || camera == cinematicCamera)
@@ -716,6 +1424,17 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
                 {
                     listener.enabled = false;
                 }
+            }
+
+            foreach (AudioListener listener in FindObjectsByType<AudioListener>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (listener == null || listener == cinematicListener || !listener.enabled)
+                {
+                    continue;
+                }
+
+                mutedAudioListeners.Add(new AudioListenerState(listener, listener.enabled));
+                listener.enabled = false;
             }
 
             cinematicCamera.gameObject.SetActive(true);
@@ -751,6 +1470,16 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         }
 
         gameplayCameras.Clear();
+
+        foreach (AudioListenerState state in mutedAudioListeners)
+        {
+            if (state.listener != null)
+            {
+                state.listener.enabled = state.wasEnabled;
+            }
+        }
+
+        mutedAudioListeners.Clear();
     }
 
     private IEnumerator FadeTo(float targetAlpha, float duration)
@@ -851,23 +1580,26 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
     {
         GameObject dustObject = CreateRuntimeObject("IntroStory_FogAndDust");
         dustObject.transform.position = playerTransform.position + Vector3.up * 0.8f;
+        dustObject.SetActive(false);
         ParticleSystem particles = dustObject.AddComponent<ParticleSystem>();
+        particles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
         ParticleSystem.MainModule main = particles.main;
+        main.playOnAwake = false;
         main.duration = 9f;
         main.loop = true;
-        main.startLifetime = 7f;
-        main.startSpeed = 0.2f;
-        main.startSize = 0.055f;
-        main.startColor = new Color(0.3f, 0.36f, 0.78f, 0.24f);
-        main.maxParticles = 340;
+        main.startLifetime = 8.5f;
+        main.startSpeed = 0.16f;
+        main.startSize = 0.075f;
+        main.startColor = new Color(0.18f, 0.21f, 0.25f, 0.34f);
+        main.maxParticles = 520;
 
         ParticleSystem.EmissionModule emission = particles.emission;
-        emission.rateOverTime = 42f;
+        emission.rateOverTime = 58f;
 
         ParticleSystem.ShapeModule shape = particles.shape;
         shape.shapeType = ParticleSystemShapeType.Box;
-        shape.scale = new Vector3(18f, 2.6f, 18f);
+        shape.scale = new Vector3(22f, 3.2f, 22f);
 
         ParticleSystem.VelocityOverLifetimeModule velocity = particles.velocityOverLifetime;
         velocity.enabled = true;
@@ -876,6 +1608,7 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         velocity.y = new ParticleSystem.MinMaxCurve(0.01f, 0.09f);
         velocity.z = new ParticleSystem.MinMaxCurve(-0.08f, 0.08f);
 
+        dustObject.SetActive(true);
         particles.Play();
     }
 
@@ -974,30 +1707,60 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         if (depthOfFieldType == null)
         {
             Debug.Log("Intro Story Cutscene created a post-processing volume. Depth of field override will activate if the current render pipeline supports it.", this);
-            return;
         }
-
-        MethodInfo addMethod = profileType.GetMethod("Add", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(Type), typeof(bool) }, null);
-        object depthOfField = addMethod != null ? addMethod.Invoke(profile, new object[] { depthOfFieldType, true }) : null;
-        if (depthOfField == null)
+        else
         {
-            return;
+            object depthOfField = AddVolumeOverride(profileType, profile, depthOfFieldType);
+            if (depthOfField != null)
+            {
+                SetMember(depthOfField, "active", true);
+                Type dofModeType = FindType("UnityEngine.Rendering.Universal.DepthOfFieldMode");
+                if (dofModeType != null)
+                {
+                    object mode = Enum.IsDefined(dofModeType, "Bokeh")
+                        ? Enum.Parse(dofModeType, "Bokeh")
+                        : Enum.Parse(dofModeType, "Gaussian");
+                    SetVolumeParameter(depthOfField, "mode", mode);
+                }
+
+                SetVolumeParameter(depthOfField, "focusDistance", 3.1f);
+                SetVolumeParameter(depthOfField, "aperture", 1.8f);
+                SetVolumeParameter(depthOfField, "focalLength", 72f);
+                SetVolumeParameter(depthOfField, "intensity", 0.46f);
+            }
         }
 
-        SetMember(depthOfField, "active", true);
-        Type dofModeType = FindType("UnityEngine.Rendering.Universal.DepthOfFieldMode");
-        if (dofModeType != null)
+        Type bloomType = FindType("UnityEngine.Rendering.Universal.Bloom", "UnityEngine.Rendering.HighDefinition.Bloom");
+        object bloom = AddVolumeOverride(profileType, profile, bloomType);
+        if (bloom != null)
         {
-            object mode = Enum.IsDefined(dofModeType, "Bokeh")
-                ? Enum.Parse(dofModeType, "Bokeh")
-                : Enum.Parse(dofModeType, "Gaussian");
-            SetVolumeParameter(depthOfField, "mode", mode);
+            SetMember(bloom, "active", true);
+            SetVolumeParameter(bloom, "threshold", 0.72f);
+            SetVolumeParameter(bloom, "intensity", 1.35f);
+            SetVolumeParameter(bloom, "scatter", 0.62f);
+            SetVolumeParameter(bloom, "tint", new Color(1f, 0.55f, 0.32f, 1f));
         }
 
-        SetVolumeParameter(depthOfField, "focusDistance", 3.6f);
-        SetVolumeParameter(depthOfField, "aperture", 2.4f);
-        SetVolumeParameter(depthOfField, "focalLength", 62f);
-        SetVolumeParameter(depthOfField, "intensity", 0.38f);
+        Type colorAdjustmentsType = FindType("UnityEngine.Rendering.Universal.ColorAdjustments");
+        object colorAdjustments = AddVolumeOverride(profileType, profile, colorAdjustmentsType);
+        if (colorAdjustments != null)
+        {
+            SetMember(colorAdjustments, "active", true);
+            SetVolumeParameter(colorAdjustments, "postExposure", -0.45f);
+            SetVolumeParameter(colorAdjustments, "contrast", 34f);
+            SetVolumeParameter(colorAdjustments, "saturation", -18f);
+            SetVolumeParameter(colorAdjustments, "colorFilter", new Color(0.88f, 0.93f, 1f, 1f));
+        }
+
+        Type vignetteType = FindType("UnityEngine.Rendering.Universal.Vignette", "UnityEngine.Rendering.HighDefinition.Vignette");
+        object vignette = AddVolumeOverride(profileType, profile, vignetteType);
+        if (vignette != null)
+        {
+            SetMember(vignette, "active", true);
+            SetVolumeParameter(vignette, "intensity", 0.42f);
+            SetVolumeParameter(vignette, "smoothness", 0.72f);
+            SetVolumeParameter(vignette, "color", Color.black);
+        }
     }
 
     private Vector3 FindLargeFurniturePoint(Vector3 fallback)
@@ -1210,7 +1973,7 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
 
     private static AudioClip CreateDroneClip(string clipName, float length, float baseFrequency, float volume)
     {
-        int sampleRate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 44100;
+        int sampleRate = GetProceduralAudioSampleRate();
         int sampleCount = Mathf.CeilToInt(sampleRate * length);
         float[] samples = new float[sampleCount];
 
@@ -1231,7 +1994,7 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
 
     private static AudioClip CreateHeartbeatClip(string clipName, float length)
     {
-        int sampleRate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 44100;
+        int sampleRate = GetProceduralAudioSampleRate();
         int sampleCount = Mathf.CeilToInt(sampleRate * length);
         float[] samples = new float[sampleCount];
 
@@ -1251,7 +2014,7 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
 
     private static AudioClip CreateWhisperClip(string clipName, float length)
     {
-        int sampleRate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 44100;
+        int sampleRate = GetProceduralAudioSampleRate();
         int sampleCount = Mathf.CeilToInt(sampleRate * length);
         float[] samples = new float[sampleCount];
         float noise = 0f;
@@ -1272,7 +2035,7 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
 
     private static AudioClip CreateGrowlClip(string clipName, float length)
     {
-        int sampleRate = AudioSettings.outputSampleRate > 0 ? AudioSettings.outputSampleRate : 44100;
+        int sampleRate = GetProceduralAudioSampleRate();
         int sampleCount = Mathf.CeilToInt(sampleRate * length);
         float[] samples = new float[sampleCount];
         float noise = 0f;
@@ -1290,6 +2053,15 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         AudioClip clip = AudioClip.Create(clipName, sampleCount, 1, sampleRate, false);
         clip.SetData(samples, 0);
         return clip;
+    }
+
+    private static int GetProceduralAudioSampleRate()
+    {
+        int outputSampleRate = AudioSettings.outputSampleRate > 0
+            ? AudioSettings.outputSampleRate
+            : MaxProceduralAudioSampleRate;
+
+        return Mathf.Clamp(outputSampleRate, 11025, MaxProceduralAudioSampleRate);
     }
 
     private static Font GetUiFont()
@@ -1340,6 +2112,17 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
         {
             field.SetValue(target, value);
         }
+    }
+
+    private static object AddVolumeOverride(Type profileType, ScriptableObject profile, Type overrideType)
+    {
+        if (profileType == null || profile == null || overrideType == null)
+        {
+            return null;
+        }
+
+        MethodInfo addMethod = profileType.GetMethod("Add", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(Type), typeof(bool) }, null);
+        return addMethod != null ? addMethod.Invoke(profile, new object[] { overrideType, true }) : null;
     }
 
     private static void SetVolumeParameter(object volumeComponent, string fieldName, object value)
@@ -1480,6 +2263,18 @@ public sealed class IntroStoryCutsceneController : MonoBehaviour
             this.wasActive = wasActive;
             this.listener = listener;
             this.listenerWasEnabled = listenerWasEnabled;
+        }
+    }
+
+    private struct AudioListenerState
+    {
+        public readonly AudioListener listener;
+        public readonly bool wasEnabled;
+
+        public AudioListenerState(AudioListener listener, bool wasEnabled)
+        {
+            this.listener = listener;
+            this.wasEnabled = wasEnabled;
         }
     }
 

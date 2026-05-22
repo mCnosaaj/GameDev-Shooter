@@ -41,11 +41,13 @@ public class WeaponPickup : MonoBehaviour
         }
 
         CachePickupComponents();
+        DisablePickupActionComponents();
     }
 
     private void OnEnable()
     {
         hasBeenPickedUp = false;
+        DisablePickupActionComponents();
         RegisterPickup(this);
         SetPickupVisibleAndPhysical(true);
     }
@@ -221,6 +223,7 @@ public class WeaponPickup : MonoBehaviour
     {
         hasBeenPickedUp = false;
         CachePickupComponents();
+        DisablePickupActionComponents();
         SetPickupVisibleAndPhysical(true);
         RegisterPickup(this);
     }
@@ -297,6 +300,36 @@ public class WeaponPickup : MonoBehaviour
             if (pickupRenderer != null)
             {
                 pickupRenderer.enabled = enabled;
+            }
+        }
+    }
+
+    private void DisablePickupActionComponents()
+    {
+        // Pickup prefabs are display/interaction objects. Some imported grenade
+        // pickups include live grenade behaviour, which made them explode and
+        // disappear from the spawner before the player touched them.
+        foreach (FearGrenade fearGrenade in GetComponentsInChildren<FearGrenade>(true))
+        {
+            if (fearGrenade != null)
+            {
+                fearGrenade.enabled = false;
+            }
+        }
+
+        foreach (GrenadeThrower grenadeThrower in GetComponentsInChildren<GrenadeThrower>(true))
+        {
+            if (grenadeThrower != null)
+            {
+                grenadeThrower.enabled = false;
+            }
+        }
+
+        foreach (KnifeSwing knifeSwing in GetComponentsInChildren<KnifeSwing>(true))
+        {
+            if (knifeSwing != null)
+            {
+                knifeSwing.enabled = false;
             }
         }
     }

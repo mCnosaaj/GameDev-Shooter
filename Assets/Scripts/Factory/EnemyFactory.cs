@@ -14,18 +14,19 @@ public class EnemyFactory : MonoBehaviour, IFactory
     public bool validateSpawnPoints = true;
     public bool requireReachablePathToPlayer = true;
     public float minSpawnDistanceFromPlayer = 5f;
-    public float maxSpawnDistanceFromPlayer = 45f;
-    public float fallbackMinRadius = 8f;
-    public float fallbackMaxRadius = 22f;
+    public float maxSpawnDistanceFromPlayer = 28f;
+    public float fallbackMinRadius = 6f;
+    public float fallbackMaxRadius = 14f;
     public float groundProbeHeight = 8f;
     public float groundProbeDistance = 18f;
     public float spawnClearRadius = 0.45f;
     public float spawnClearHeight = 0.85f;
-    public int fallbackSpawnAttempts = 18;
+    public int fallbackSpawnAttempts = 32;
     public bool preferDynamicSpawnNearPlayer = true;
     public bool allowEmergencySpawn = true;
     public int emergencySpawnAttempts = 24;
     public float emergencyClearRadius = 0.2f;
+    public bool forceSpawnedEnemiesToChase = true;
     public bool drawSpawnGizmos = true;
 
     private Transform player;
@@ -72,6 +73,17 @@ public class EnemyFactory : MonoBehaviour, IFactory
         GameObject enemy = useObjectPooling ? ObjectPoolManager.Spawn(prefab, pos, rot) : Instantiate(prefab, pos, rot);
         if (enemy != null)
         {
+            NavMeshAgent agent = enemy.GetComponent<NavMeshAgent>();
+            if (agent != null && !agent.enabled)
+            {
+                agent.enabled = true;
+            }
+
+            if (agent != null && agent.enabled)
+            {
+                agent.Warp(pos);
+            }
+
             EnemyHealth enemyHealth = enemy.GetComponent<EnemyHealth>();
             if (enemyHealth != null)
             {
@@ -82,12 +94,10 @@ public class EnemyFactory : MonoBehaviour, IFactory
             if (movement != null)
             {
                 movement.ApplyDifficulty(speedMultiplier);
-            }
-
-            NavMeshAgent agent = enemy.GetComponent<NavMeshAgent>();
-            if (agent != null && agent.enabled && agent.isOnNavMesh)
-            {
-                agent.Warp(pos);
+                if (forceSpawnedEnemiesToChase)
+                {
+                    movement.SetState(EnemyMovement.EnemyState.Chase);
+                }
             }
 
             Debug.Log($"EnemyFactory spawned {prefab.name} at {pos} from {spawnSource}.", this);

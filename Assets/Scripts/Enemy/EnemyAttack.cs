@@ -54,6 +54,7 @@ public class EnemyAttack : MonoBehaviour
     void OnEnable()
     {
         playerDeadTriggered = false;
+        playerInRange = false;
         timer = 0f;
     }
 

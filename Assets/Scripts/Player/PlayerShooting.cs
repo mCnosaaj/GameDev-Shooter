@@ -58,6 +58,7 @@ public class PlayerShooting : MonoBehaviour
     private AudioSource gunAudio;
     private Light gunLight;
     private float tracerVisibleTime = 0.08f;
+    private const float MinTracerLength = 1.2f;
     private const float FirstPersonTracerStartOffset = 0.45f;
     private AudioClip generatedFireClip;
     private AudioClip generatedReloadClip;
@@ -65,6 +66,7 @@ public class PlayerShooting : MonoBehaviour
     private AudioClip generatedHitClip;
     private AudioClip originalAudioSourceFireClip;
     private Coroutine hitFeedbackRoutine;
+    [SerializeField] private bool debugShotVfx;
 
     public Animator fpWeaponAnimator;
     private FirstPersonController fpController;
@@ -74,7 +76,7 @@ public class PlayerShooting : MonoBehaviour
 
     void Awake()
     {
-        shootableMask = LayerMask.GetMask("Shootable");
+        shootableMask = BuildShotHitMask();
         gunParticles = GetComponent<ParticleSystem>();
         gunLine = GetComponent<LineRenderer>();
         gunAudio = FindGunAudioSource();
@@ -194,20 +196,21 @@ public class PlayerShooting : MonoBehaviour
         }
 
         BuildFiringRay(isFP, currentMuzzle);
-
         Vector3 tracerStart = GetStableTracerStart(isFP, currentMuzzle);
-        Vector3 tracerEnd = shootRay.origin + shootRay.direction * range;
-        bool didHit = Physics.Raycast(shootRay, out shootHit, range, shootableMask);
+        Vector3 targetPoint = shootRay.origin + shootRay.direction * range;
+        Vector3 muzzleFireDirection = GetMuzzleFireDirection(isFP, currentMuzzle);
+
+        // Muzzle effects are a fire event, not a hit-result event. Play them
+        // before hit feedback so enemy impacts can never hide/skip the flash.
+        PlayMuzzleEffects(currentMuzzle, muzzleFireDirection);
+
+        bool didHit = TryFindShotHit(out shootHit);
         if (didHit)
         {
-            tracerEnd = shootHit.point;
+            targetPoint = shootHit.point;
         }
 
-        Vector3 muzzleVisualStart = currentMuzzle != null ? currentMuzzle.position : tracerStart;
-        Vector3 visualFireDirection = (tracerEnd - muzzleVisualStart).sqrMagnitude > 0.0001f
-            ? (tracerEnd - muzzleVisualStart).normalized
-            : shootRay.direction;
-        PlayMuzzleEffects(currentMuzzle, visualFireDirection);
+        Vector3 tracerEnd = ResolveTracerEnd(tracerStart, targetPoint, muzzleFireDirection);
         LogShootDebug(currentMuzzle, didHit, tracerStart, tracerEnd);
 
         if (gunLine != null)
@@ -218,7 +221,7 @@ public class PlayerShooting : MonoBehaviour
 
         if (didHit)
         {
-            EnemyHealth enemyHealth = shootHit.collider.GetComponentInParent<EnemyHealth>();
+            EnemyHealth enemyHealth = GetDamageableEnemy(shootHit.collider);
             if (enemyHealth != null)
             {
                 enemyHealth.TakeDamage(damagePerShot, shootHit.point);
@@ -231,6 +234,26 @@ public class PlayerShooting : MonoBehaviour
             }
             SpawnImpactFeedback(shootHit);
         }
+    }
+
+    private EnemyHealth GetDamageableEnemy(Collider hitCollider)
+    {
+        EnemyHealth enemyHealth = hitCollider != null ? hitCollider.GetComponentInParent<EnemyHealth>() : null;
+        if (enemyHealth == null || !enemyHealth.IsAlive)
+        {
+            return null;
+        }
+
+        // Scene markers and managers may carry legacy EnemyHealth components.
+        // Only actual enemies have EnemyMovement and should receive weapon damage.
+        EnemyMovement enemyMovement = enemyHealth.GetComponent<EnemyMovement>();
+        return enemyMovement != null && enemyMovement.enabled ? enemyHealth : null;
+    }
+
+    private int BuildShotHitMask()
+    {
+        int mask = LayerMask.GetMask("Shootable", "Default", "Floor");
+        return mask != 0 ? mask : Physics.DefaultRaycastLayers;
     }
 
     private Transform ResolveCurrentMuzzle(bool isFirstPerson)
@@ -271,6 +294,71 @@ public class PlayerShooting : MonoBehaviour
         shootRay.direction = ApplySpread(aimDirection).normalized;
     }
 
+    private bool TryFindShotHit(out RaycastHit validHit)
+    {
+        RaycastHit[] hits = Physics.RaycastAll(shootRay, range, shootableMask, QueryTriggerInteraction.Ignore);
+        if (hits == null || hits.Length == 0)
+        {
+            validHit = default(RaycastHit);
+            return false;
+        }
+
+        System.Array.Sort(hits, (left, right) => left.distance.CompareTo(right.distance));
+        for (int i = 0; i < hits.Length; i++)
+        {
+            RaycastHit hit = hits[i];
+            if (ShouldIgnoreShotHit(hit.collider))
+            {
+                continue;
+            }
+
+            validHit = hit;
+            return true;
+        }
+
+        validHit = default(RaycastHit);
+        return false;
+    }
+
+    private bool ShouldIgnoreShotHit(Collider hitCollider)
+    {
+        if (hitCollider == null)
+        {
+            return true;
+        }
+
+        Transform ownerRoot = GetShotOwnerRoot();
+        return ownerRoot != null && hitCollider.transform.IsChildOf(ownerRoot);
+    }
+
+    private Transform GetShotOwnerRoot()
+    {
+        if (fpController != null)
+        {
+            return fpController.transform;
+        }
+
+        PlayerHealth playerHealth = GetComponentInParent<PlayerHealth>();
+        if (playerHealth != null)
+        {
+            return playerHealth.transform;
+        }
+
+        PlayerInventory inventory = GetComponentInParent<PlayerInventory>();
+        if (inventory != null)
+        {
+            return inventory.transform;
+        }
+
+        PlayerMovement movement = GetComponentInParent<PlayerMovement>();
+        if (movement != null)
+        {
+            return movement.transform;
+        }
+
+        return transform;
+    }
+
     private Vector3 GetStableTracerStart(bool isFirstPerson, Transform currentMuzzle)
     {
         if (isFirstPerson && currentMuzzle != null)
@@ -286,8 +374,49 @@ public class PlayerShooting : MonoBehaviour
         return currentMuzzle != null ? currentMuzzle.position : shootRay.origin;
     }
 
+    private Vector3 GetMuzzleFireDirection(bool isFirstPerson, Transform currentMuzzle)
+    {
+        if (currentMuzzle != null && currentMuzzle.forward.sqrMagnitude > 0.0001f)
+        {
+            return currentMuzzle.forward.normalized;
+        }
+
+        if (isFirstPerson && fpController != null && fpController.fpCamera != null)
+        {
+            return fpController.fpCamera.transform.forward.normalized;
+        }
+
+        return shootRay.direction.sqrMagnitude > 0.0001f ? shootRay.direction.normalized : transform.forward;
+    }
+
+    private Vector3 ResolveTracerEnd(Vector3 tracerStart, Vector3 targetPoint, Vector3 fallbackDirection)
+    {
+        Vector3 tracerVector = targetPoint - tracerStart;
+        float minTracerLengthSqr = MinTracerLength * MinTracerLength;
+        if (tracerVector.sqrMagnitude >= minTracerLengthSqr)
+        {
+            return targetPoint;
+        }
+
+        Vector3 direction = tracerVector.sqrMagnitude > 0.0001f
+            ? tracerVector.normalized
+            : fallbackDirection;
+
+        if (direction.sqrMagnitude <= 0.0001f)
+        {
+            direction = shootRay.direction.sqrMagnitude > 0.0001f ? shootRay.direction.normalized : transform.forward;
+        }
+
+        return tracerStart + direction.normalized * MinTracerLength;
+    }
+
     private void LogShootDebug(Transform currentMuzzle, bool didHit, Vector3 tracerStart, Vector3 tracerEnd)
     {
+        if (!debugShotVfx)
+        {
+            return;
+        }
+
         string muzzleName = currentMuzzle != null ? currentMuzzle.name : "none";
         Vector3 muzzlePosition = currentMuzzle != null ? currentMuzzle.position : shootRay.origin;
         Vector3 muzzleRotation = currentMuzzle != null ? currentMuzzle.rotation.eulerAngles : Vector3.zero;

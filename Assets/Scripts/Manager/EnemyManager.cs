@@ -18,13 +18,16 @@ public class EnemyManager : MonoBehaviour
     public float speedMultiplierPerWave = 0.08f;
     public float spawnDelayReductionPerWave = 0.15f;
     public float minimumWaveSpawnDelay = 0.8f;
+    public float waveSpawnInterval = 0.45f;
     public bool replaceInvalidWaveEnemies = true;
     public float enemyCullBelowY = -1f;
-    public float maxEnemyDistanceFromPlayer = 60f;
+    public float maxEnemyDistanceFromPlayer = 36f;
     public int spawnAttemptsPerEnemy = 4;
     public float failedSpawnRetryDelay = 0.35f;
     public float stuckEnemyRespawnAfter = 6f;
     public float stuckMoveThreshold = 0.08f;
+    public float spawnGraceTime = 1.5f;
+    public float waveSpawnTimeout = 30f;
 
     public int CurrentWave { get; private set; }
     public int EnemiesLeft { get; private set; }
@@ -33,6 +36,7 @@ public class EnemyManager : MonoBehaviour
     private readonly List<EnemyHealth> activeWaveEnemies = new List<EnemyHealth>();
     private readonly Dictionary<EnemyHealth, WaveEnemyWatch> waveEnemyWatches = new Dictionary<EnemyHealth, WaveEnemyWatch>();
     private int enemiesRemainingToSpawn;
+    private bool isSpawning;
     private float countRefreshTimer;
     private float currentHealthMultiplier = 1f;
     private float currentScoreMultiplier = 1f;
@@ -40,6 +44,8 @@ public class EnemyManager : MonoBehaviour
 
     void Awake()
     {
+        DisableSceneMarkerEnemyComponents();
+
         // Keep the scene beginner-friendly: this opt-in field enables waves
         // without requiring the existing Level_01 object to be reconfigured.
         if (autoEnableWaveMode)
@@ -60,6 +66,8 @@ public class EnemyManager : MonoBehaviour
 
     void Start()
     {
+        DisableSceneMarkerEnemyComponents();
+
         if (playerHealth == null)
         {
             GameObject player = GameObject.FindGameObjectWithTag("Player");
@@ -139,30 +147,53 @@ public class EnemyManager : MonoBehaviour
 
     private IEnumerator WaveRoutine()
     {
-        yield return new WaitUntil(() => Time.timeScale > 0f);
+        Debug.Log($"[WaveManager] WaveRoutine running. useWaveDirector: {useWaveDirector}", this);
+        yield return new WaitUntil(() => Time.timeScale > 0f && IsPlayerAlive());
 
         int wave = 1;
 
-        while (playerHealth != null && playerHealth.currentHealth > 0)
+        while (IsPlayerAlive())
         {
             activeWaveEnemies.Clear();
             waveEnemyWatches.Clear();
             CurrentWave = wave;
             IsWaveActive = true;
-            int enemiesToSpawn = startingEnemiesPerWave + (wave - 1) * enemiesAddedPerWave;
+            isSpawning = true;
+
+            int enemiesToSpawn = Mathf.Max(0, startingEnemiesPerWave + (wave - 1) * enemiesAddedPerWave);
             currentHealthMultiplier = 1f + (wave - 1) * healthMultiplierPerWave;
             currentScoreMultiplier = 1f + (wave - 1) * scoreMultiplierPerWave;
             currentSpeedMultiplier = 1f + (wave - 1) * speedMultiplierPerWave;
-            float waveSpawnDelay = Mathf.Max(minimumWaveSpawnDelay, spawnTime - (wave - 1) * spawnDelayReductionPerWave);
-
-            Debug.Log($"Wave {wave} started: {enemiesToSpawn} enemies.", this);
+            float waveSpawnDelay = Mathf.Min(
+                Mathf.Max(0.05f, waveSpawnInterval),
+                Mathf.Max(minimumWaveSpawnDelay, spawnTime - (wave - 1) * spawnDelayReductionPerWave));
 
             int spawned = 0;
             enemiesRemainingToSpawn = enemiesToSpawn;
             RefreshEnemiesLeft();
 
-            while (spawned < enemiesToSpawn && playerHealth != null && playerHealth.currentHealth > 0)
+            Debug.Log($"[WaveManager] Starting Wave {wave}", this);
+            Debug.Log($"[WaveManager] Starting Wave {wave} - spawning {enemiesToSpawn} enemies. " +
+                      $"(Health x{currentHealthMultiplier:0.##}, Speed x{currentSpeedMultiplier:0.##})", this);
+
+            float spawnDeadline = Time.time + waveSpawnTimeout;
+            while (spawned < enemiesToSpawn && IsPlayerAlive())
             {
+                if (Time.timeScale <= 0f)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                if (Time.time > spawnDeadline)
+                {
+                    Debug.LogWarning($"[WaveManager] Wave {wave} spawn timed out after {waveSpawnTimeout}s " +
+                                     $"({spawned}/{enemiesToSpawn} spawned). Forcing wave into clear phase. " +
+                                     "Check NavMesh baking and spawn point setup.", this);
+                    enemiesRemainingToSpawn = 0;
+                    break;
+                }
+
                 bool spawnedThisTick = false;
                 if (maxAliveEnemies <= 0 || GetCurrentAliveEnemyCount() < maxAliveEnemies)
                 {
@@ -170,39 +201,98 @@ public class EnemyManager : MonoBehaviour
                     if (enemy != null)
                     {
                         RegisterWaveEnemy(enemy);
-                        enemiesRemainingToSpawn--;
+                        enemiesRemainingToSpawn = Mathf.Max(0, enemiesRemainingToSpawn - 1);
                         spawned++;
                         spawnedThisTick = true;
                         RefreshEnemiesLeft();
+                        Debug.Log($"[WaveManager] Spawned enemy {spawned}/{enemiesToSpawn}", this);
                     }
                 }
 
                 if (!spawnedThisTick)
                 {
                     RefreshEnemiesLeft();
-                    Debug.LogWarning($"Wave {wave} spawn retry pending. Remaining to spawn: {enemiesRemainingToSpawn}, active: {GetActiveWaveEnemyCount()}.", this);
                 }
 
                 yield return new WaitForSeconds(spawnedThisTick ? waveSpawnDelay : failedSpawnRetryDelay);
             }
 
-            yield return new WaitUntil(() =>
+            isSpawning = false;
+            enemiesRemainingToSpawn = Mathf.Max(0, enemiesRemainingToSpawn);
+            RefreshEnemiesLeft();
+            Debug.Log($"[WaveManager] Enemies Left: {EnemiesLeft}", this);
+
+            while (IsPlayerAlive())
             {
                 RefreshEnemiesLeft();
-                return EnemiesLeft == 0 || playerHealth == null || playerHealth.currentHealth <= 0;
-            });
+                if (EnemiesLeft <= 0)
+                {
+                    break;
+                }
 
-            if (playerHealth != null && playerHealth.currentHealth <= 0)
-            {
-                IsWaveActive = false;
-                yield break;
+                yield return new WaitForSeconds(0.1f);
             }
 
-            Debug.Log($"Wave {wave} cleared.", this);
+            if (!IsPlayerAlive())
+            {
+                break;
+            }
+
+            Debug.Log($"[WaveManager] Enemies Left: {EnemiesLeft}", this);
+            Debug.Log($"[WaveManager] Wave {wave} cleared! Next wave in {waveRestTime:0.#}s.", this);
             IsWaveActive = false;
             EnemiesLeft = 0;
+
+            yield return WaitForWaveRestTime();
             wave++;
-            yield return new WaitForSeconds(waveRestTime);
+        }
+
+        IsWaveActive = false;
+        isSpawning = false;
+    }
+
+    private IEnumerator WaitForWaveRestTime()
+    {
+        float remaining = Mathf.Max(0f, waveRestTime);
+        while (remaining > 0f && IsPlayerAlive())
+        {
+            if (Time.timeScale > 0f)
+            {
+                remaining -= Time.unscaledDeltaTime;
+            }
+
+            yield return null;
+        }
+    }
+
+    private void DisableSceneMarkerEnemyComponents()
+    {
+        // Some scene versions accidentally kept EnemyHealth/colliders/tag on the
+        // EnemyManager marker. If it gets shot, the manager can die and stop waves.
+        if (CompareTag("Enemy"))
+        {
+            gameObject.tag = "Untagged";
+        }
+
+        foreach (EnemyHealth markerHealth in GetComponents<EnemyHealth>())
+        {
+            markerHealth.currentHealth = 0;
+            markerHealth.enabled = false;
+        }
+
+        foreach (EnemyAttack markerAttack in GetComponents<EnemyAttack>())
+        {
+            markerAttack.enabled = false;
+        }
+
+        foreach (EnemyMovement markerMovement in GetComponents<EnemyMovement>())
+        {
+            markerMovement.enabled = false;
+        }
+
+        foreach (Collider markerCollider in GetComponents<Collider>())
+        {
+            markerCollider.enabled = false;
         }
     }
 
@@ -210,6 +300,20 @@ public class EnemyManager : MonoBehaviour
     {
         PruneWaveEnemyList();
         EnemiesLeft = Mathf.Max(0, enemiesRemainingToSpawn) + GetActiveWaveEnemyCount();
+    }
+
+    public void OnEnemyKilled(EnemyHealth enemy)
+    {
+        if (!useWaveDirector || enemy == null)
+        {
+            return;
+        }
+
+        Debug.Log($"[WaveManager] Enemy killed: {enemy.name}", enemy);
+        waveEnemyWatches.Remove(enemy);
+        activeWaveEnemies.Remove(enemy);
+        RefreshEnemiesLeft();
+        Debug.Log($"[WaveManager] Enemies Left: {EnemiesLeft}", this);
     }
 
     private void RegisterWaveEnemy(GameObject enemyObject)
@@ -221,11 +325,13 @@ public class EnemyManager : MonoBehaviour
             return;
         }
 
+        enemyHealth.SetWaveManager(this);
+
         if (!activeWaveEnemies.Contains(enemyHealth))
         {
             activeWaveEnemies.Add(enemyHealth);
             waveEnemyWatches[enemyHealth] = new WaveEnemyWatch(enemyHealth.transform.position, Time.time);
-            Debug.Log($"Wave enemy registered: {enemyHealth.name} at {enemyHealth.transform.position}. Enemies active: {activeWaveEnemies.Count}.", enemyHealth);
+            Debug.Log($"[WaveManager] Registered: {enemyHealth.name} at {enemyHealth.transform.position}. Tracking: {activeWaveEnemies.Count}.", enemyHealth);
         }
     }
 
@@ -241,19 +347,23 @@ public class EnemyManager : MonoBehaviour
                 if (enemy != null)
                 {
                     waveEnemyWatches.Remove(enemy);
+                    int aliveAfter = GetActiveWaveEnemyCount();
+                    Debug.Log($"[WaveManager] Enemy removed. Alive: {aliveAfter} | To spawn: {Mathf.Max(0, enemiesRemainingToSpawn)}", enemy);
                 }
 
                 activeWaveEnemies.RemoveAt(i);
                 continue;
             }
 
-            if (IsInvalidWaveEnemy(enemy) || IsStuckWaveEnemy(enemy))
+            bool pathInvalid = IsInvalidWaveEnemy(enemy);
+            bool stuck = !pathInvalid && IsStuckWaveEnemy(enemy);
+            if (pathInvalid || stuck)
             {
-                Debug.LogWarning($"Wave enemy '{enemy.name}' became invalid at {enemy.transform.position}. Removing it from the wave count.", enemy);
+                Debug.LogWarning($"Wave enemy '{enemy.name}' {(stuck ? "stuck" : "unreachable")} at {enemy.transform.position}. Removing.", enemy);
                 ObjectPoolManager.Release(enemy.gameObject);
                 waveEnemyWatches.Remove(enemy);
                 activeWaveEnemies.RemoveAt(i);
-                invalidEnemies++;
+                if (pathInvalid) invalidEnemies++;
             }
         }
 
@@ -265,11 +375,11 @@ public class EnemyManager : MonoBehaviour
                 if (replacement != null)
                 {
                     RegisterWaveEnemy(replacement);
-                    Debug.Log($"Replacement wave enemy spawned for invalid enemy {i + 1}/{invalidEnemies}.", replacement);
+                    Debug.Log($"Replacement wave enemy spawned for unreachable enemy {i + 1}/{invalidEnemies}.", replacement);
                 }
                 else
                 {
-                    Debug.LogWarning($"Replacement wave enemy failed for invalid enemy {i + 1}/{invalidEnemies}; wave count was repaired so the wave cannot freeze.", this);
+                    Debug.LogWarning($"Replacement wave enemy failed for unreachable enemy {i + 1}/{invalidEnemies}.", this);
                 }
             }
         }
@@ -297,6 +407,12 @@ public class EnemyManager : MonoBehaviour
     private bool IsInvalidWaveEnemy(EnemyHealth enemy)
     {
         if (enemy == null || playerHealth == null)
+        {
+            return false;
+        }
+
+        if (waveEnemyWatches.TryGetValue(enemy, out WaveEnemyWatch graceWatch) &&
+            Time.time - graceWatch.spawnTime < spawnGraceTime)
         {
             return false;
         }
@@ -393,6 +509,11 @@ public class EnemyManager : MonoBehaviour
         return enemy.GetComponent<EnemyMovement>() != null;
     }
 
+    private bool IsPlayerAlive()
+    {
+        return playerHealth != null && playerHealth.currentHealth > 0;
+    }
+
     private int CountAliveEnemies()
     {
         EnemyHealth[] enemies = FindObjectsByType<EnemyHealth>(FindObjectsSortMode.None);
@@ -413,12 +534,14 @@ public class EnemyManager : MonoBehaviour
         public Vector3 lastPosition;
         public float lastCheckTime;
         public float stuckTimer;
+        public float spawnTime;
 
         public WaveEnemyWatch(Vector3 position, float time)
         {
             lastPosition = position;
             lastCheckTime = time;
             stuckTimer = 0f;
+            spawnTime = time;
         }
     }
 }
